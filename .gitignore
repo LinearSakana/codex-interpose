@@ -1,0 +1,7 @@
+bin/
+*.exe
+scratch/*.jsonl
+scratch/*.json
+scratch/*.log
+scratch/*.exe
+

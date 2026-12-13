@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>codex-interpose · Core ↔ Code Mode Host Workbench</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1c222b;
+      --border: #2d3542;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --core: #58a6ff;
+      --core-bg: rgba(88, 166, 255, 0.14);
+      --host: #3fb950;
+      --host-bg: rgba(63, 185, 80, 0.14);
+      --warn: #d29922;
+      --warn-bg: rgba(210, 153, 34, 0.16);
+      --err: #f85149;
+      --err-bg: rgba(248, 81, 73, 0.15);
+      --purple: #bc8cff;
+      --purple-bg: rgba(188, 140, 255, 0.14);
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(13, 17, 23, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 18px;
+    }
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.live { background: var(--host); box-shadow: 0 0 6px var(--host); }
+    .dot.err { background: var(--err); }
+    .trace-path {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      max-width: 48vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    input[type="search"], select {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    input[type="search"] { width: 240px; }
+    input[type="search"]:focus, select:focus { border-color: var(--core); }
+    button {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: var(--surface-2); }
+    button.active { border-color: var(--core); color: var(--core); }
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 16px 18px 60px;
+    }
+    .empty {
+      text-align: center;
+      padding: 64px 20px;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      margin-top: 20px;
+    }
+    .stream {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .card.dir-core { border-left-color: var(--core); }
+    .card.dir-host { border-left-color: var(--host); }
+    .card.mutated { border-left-color: var(--warn); }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .head-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .seq {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    .badge-core { background: var(--core-bg); color: var(--core); }
+    .badge-host { background: var(--host-bg); color: var(--host); }
+    .badge-rpc { background: var(--purple-bg); color: var(--purple); }
+    .badge-mutated { background: var(--warn-bg); color: var(--warn); }
+    .badge-ok { background: var(--host-bg); color: var(--host); }
+    .badge-fail { background: var(--err-bg); color: var(--err); }
+    .meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .card-body {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .kv-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .kv-row b { color: var(--text); font-weight: 500; }
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    pre {
+      margin: 0;
+      padding: 10px 12px;
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.48;
+      overflow-x: auto;
+      max-height: 360px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .json-key { color: #79c0ff; }
+    .json-str { color: #a5d6ff; }
+    .json-num { color: #f2cc60; }
+    .json-bool { color: #ff7b72; }
+    .json-null { color: #8b949e; }
+    details { margin-top: 2px; }
+    details summary {
+      cursor: pointer;
+      font-size: 11px;
+      color: var(--muted);
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    details summary:hover { color: var(--text); }
+    .copy-btn {
+      font-size: 11px;
+      padding: 2px 7px;
+      margin-left: 8px;
+    }
+    .img-preview {
+      max-width: 360px;
+      max-height: 220px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="top-row">
+      <div class="brand">
+        <h1>codex-interpose</h1>
+        <span class="pill" id="connPill"><span class="dot" id="connDot"></span><span id="connText">Connecting...</span></span>
+        <span class="pill"><span id="countText">0</span> events</span>
+      </div>
+      <div class="trace-path" id="tracePath" title="">loading trace info...</div>
+    </div>
+    <div class="controls">
+      <select id="dirFilter">
+        <option value="all">Direction: All</option>
+        <option value="core->host">Core → Host</option>
+        <option value="host->core">Host → Core</option>
+      </select>
+      <select id="rpcFilter">
+        <option value="all">RPC: All</option>
+        <option value="Execute">Execute</option>
+        <option value="SubscribeToToolCalls">SubscribeToToolCalls</option>
+        <option value="CompleteToolCall">CompleteToolCall</option>
+        <option value="OpenSession">OpenSession</option>
+        <option value="Wait">Wait</option>
+        <option value="Terminate">Terminate</option>
+      </select>
+      <input type="search" id="searchInput" placeholder="Search tool, code, JSON, output..." />
+      <button id="mutatedBtn" title="Show only mutated frames">Mutated Only</button>
+      <button id="hideHbBtn" class="active" title="Hide heartbeat frames">Hide Heartbeats</button>
+      <button id="autoScrollBtn" class="active">Auto-scroll</button>
+      <button id="pauseBtn">Pause</button>
+      <button id="clearBtn">Clear View</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="stream" class="stream"></div>
+    <div id="emptyState" class="empty">
+      Waiting for Core ↔ Code Mode Host gRPC frames...<br />
+      <span style="font-size:12px;">Events appear here in real time as Codex Desktop invokes Code Mode tools.</span>
+    </div>
+  </main>
+
+  <script>
+    const state = {
+      events: [],
+      paused: false,
+      autoScroll: true,
+      mutatedOnly: false,
+      hideHeartbeats: true,
+    };
+
+    const elStream = document.getElementById("stream");
+    const elEmpty = document.getElementById("emptyState");
+    const elCount = document.getElementById("countText");
+    const elConnDot = document.getElementById("connDot");
+    const elConnText = document.getElementById("connText");
+    const elTracePath = document.getElementById("tracePath");
+    const elDir = document.getElementById("dirFilter");
+    const elRpc = document.getElementById("rpcFilter");
+    const elSearch = document.getElementById("searchInput");
+
+    function escHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function tryParseJson(val) {
+      if (typeof val !== "string") return { ok: false, value: val };
+      const trimmed = val.trim();
+      if (!trimmed || (trimmed[0] !== "{" && trimmed[0] !== "[")) {
+        return { ok: false, value: val };
+      }
+      try {
+        return { ok: true, value: JSON.parse(trimmed) };
+      } catch {
+        return { ok: false, value: val };
+      }
+    }
+
+    function deepExpandJson(obj) {
+      if (typeof obj === "string") {
+        const parsed = tryParseJson(obj);
+        return parsed.ok ? deepExpandJson(parsed.value) : obj;
+      }
+      if (Array.isArray(obj)) return obj.map(deepExpandJson);
+      if (obj && typeof obj === "object") {
+        const out = {};
+        for (const [k, v] of Object.entries(obj)) {
+          out[k] = deepExpandJson(v);
+        }
+        return out;
+      }
+      return obj;
+    }
+
+    function highlightJson(obj) {
+      const raw = JSON.stringify(obj, null, 2);
+      const escaped = escHtml(raw);
+      return escaped.replace(
+        /(&quot;(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\&]|&(?!quot;))*&quot;(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+        (match) => {
+          if (match.startsWith("&quot;")) {
+            return match.endsWith(":")
+              ? `<span class="json-key">${match}</span>`
+              : `<span class="json-str">${match}</span>`;
+          }
+          if (match === "true" || match === "false") return `<span class="json-bool">${match}</span>`;
+          if (match === "null") return `<span class="json-null">${match}</span>`;
+          return `<span class="json-num">${match}</span>`;
+        }
+      );
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "";
+      const idx = iso.indexOf("T");
+      return idx >= 0 ? iso.slice(idx + 1, idx + 13) : iso;
+    }
+
+    function isHeartbeat(ev) {
+      const d = ev.decoded;
+      if (!d || typeof d !== "object") return false;
+      return d.is_heartbeat === true || d.event === "StreamHeartbeat";
+    }
+
+    function matchesFilter(ev) {
+      if (state.hideHeartbeats && isHeartbeat(ev)) return false;
+      if (state.mutatedOnly && !ev.mutated) return false;
+      if (elDir.value !== "all" && ev.direction !== elDir.value) return false;
+      if (elRpc.value !== "all" && ev.rpc !== elRpc.value) return false;
+      const q = elSearch.value.trim().toLowerCase();
+      if (q) {
+        const hay = JSON.stringify(ev).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }
+
+    function renderSemanticBody(ev) {
+      const d = ev.decoded;
+      if (!d || typeof d !== "object") {
+        return `<div class="meta">No decoded fields (${ev.size || 0} bytes)</div>`;
+      }
+      const key = `${ev.rpc}:${ev.direction}`;
+      let html = "";
+
+      if (key === "Execute:core->host") {
+        html += `<div class="kv-row">
+          <span>exec_id: <b>${escHtml(d.execution_id || "-")}</b></span>
+          <span>tool_call_id: <b>${escHtml(d.tool_call_id || "-")}</b></span>
+          <span>enabled_tools: <b>${d.enabled_tools_count ?? 0}</b></span>
+        </div>`;
+        if (d.source) {
+          html += `<div><div class="section-label">JavaScript Source</div><pre>${escHtml(d.source)}</pre></div>`;
+        }
+      } else if (key === "SubscribeToToolCalls:host->core") {
+        const fullTool = d.namespace ? `${d.namespace}.${d.tool_name}` : (d.tool_name || "-");
+        html += `<div class="kv-row">
+          <span>tool: <b>${escHtml(fullTool)}</b></span>
+          <span>inv_id: <b>${escHtml(d.invocation_id || "-")}</b></span>
+          <span>cell: <b>${escHtml(d.cell_id || "-")}</b></span>
+          <span>seq: <b>${d.sequence ?? "-"}</b></span>
+        </div>`;
+        if (d.input_json) {
+          const parsed = tryParseJson(d.input_json);
+          html += `<div><div class="section-label">Tool Input JSON</div><pre>${
+            parsed.ok ? highlightJson(parsed.value) : escHtml(d.input_json)
+          }</pre></div>`;
+        }
+      } else if (key === "CompleteToolCall:core->host") {
+        const statusBadge = d.succeeded
+          ? `<span class="badge badge-ok">SUCCEEDED</span>`
+          : `<span class="badge badge-fail">FAILED</span>`;
+        html += `<div class="kv-row">${statusBadge}<span>inv_id: <b>${escHtml(d.invocation_id || "-")}</b></span></div>`;
+        if (d.failed_msg) {
+          html += `<div><div class="section-label">Error</div><pre>${escHtml(d.failed_msg)}</pre></div>`;
+        }
+        if (d.output_json) {
+          const parsed = tryParseJson(d.output_json);
+          if (parsed.ok && parsed.value && typeof parsed.value === "object" && typeof parsed.value.output === "string") {
+            html += `<div><div class="section-label">Decoded Tool Output Text</div><pre>${escHtml(parsed.value.output)}</pre></div>`;
+          }
+          html += `<div><div class="section-label">Raw Tool Output JSON</div><pre>${
+            parsed.ok ? highlightJson(parsed.value) : escHtml(d.output_json)
+          }</pre></div>`;
+        }
+      } else if (
+        key === "Execute:host->core" ||
+        key === "Wait:host->core" ||
+        key === "Terminate:host->core"
+      ) {
+        if (d.event === "ExecutionStarted") {
+          html += `<div class="kv-row"><span>event: <b>ExecutionStarted</b></span></div>`;
+        } else {
+          const durMs = d.duration_ns ? (d.duration_ns / 1e6).toFixed(1) + " ms" : "-";
+          html += `<div class="kv-row">
+            <span>state: <b>${escHtml(d.state || "-")}</b></span>
+            <span>cell: <b>${escHtml(d.cell_id || "-")}</b></span>
+            <span>duration: <b>${durMs}</b></span>
+          </div>`;
+          if (d.error_text) {
+            html += `<div><div class="section-label">Script Error</div><pre>${escHtml(d.error_text)}</pre></div>`;
+          }
+          if (Array.isArray(d.content_items) && d.content_items.length > 0) {
+            d.content_items.forEach((item, idx) => {
+              if (item.kind === "text") {
+                html += `<div><div class="section-label">Context Output #${idx + 1} (text)</div><pre>${escHtml(item.text || "")}</pre></div>`;
+              } else if (item.kind === "image" && item.image_url) {
+                html += `<div><div class="section-label">Context Output #${idx + 1} (image)</div><img class="img-preview" src="${escHtml(item.image_url)}" /></div>`;
+              } else {
+                html += `<div><div class="section-label">Context Output #${idx + 1} (${escHtml(item.kind || "unknown")})</div><pre>${highlightJson(item)}</pre></div>`;
+              }
+            });
+          }
+        }
+      } else {
+        html += `<pre>${highlightJson(deepExpandJson(d))}</pre>`;
+      }
+      return html;
+    }
+
+    function createCard(ev) {
+      const card = document.createElement("article");
+      const dirClass = ev.direction === "core->host" ? "dir-core" : "dir-host";
+      card.className = `card ${dirClass}${ev.mutated ? " mutated" : ""}`;
+
+      const dirBadge =
+        ev.direction === "core->host"
+          ? `<span class="badge badge-core">CORE → HOST</span>`
+          : `<span class="badge badge-host">HOST → CORE</span>`;
+      const mutBadge = ev.mutated ? `<span class="badge badge-mutated">MUTATED</span>` : "";
+      const expanded = deepExpandJson(ev);
+
+      card.innerHTML = `
+        <div class="card-head">
+          <div class="head-left">
+            <span class="seq">#${ev.seq ?? "-"}</span>
+            ${dirBadge}
+            <span class="badge badge-rpc">${escHtml(ev.rpc || "unknown")}</span>
+            ${mutBadge}
+          </div>
+          <div class="meta">${escHtml(formatTime(ev.time))} · ${ev.size ?? 0} B · pid ${ev.pid ?? "-"}</div>
+        </div>
+        <div class="card-body">
+          ${renderSemanticBody(ev)}
+          <details>
+            <summary>Pretty JSON (full frame)</summary>
+            <button class="copy-btn" type="button">Copy JSON</button>
+            <pre style="margin-top:6px;">${highlightJson(expanded)}</pre>
+          </details>
+        </div>
+      `;
+
+      const copyBtn = card.querySelector(".copy-btn");
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(JSON.stringify(expanded, null, 2));
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => (copyBtn.textContent = "Copy JSON"), 1200);
+        } catch {}
+      });
+
+      return card;
+    }
+
+    function renderAll() {
+      elStream.innerHTML = "";
+      let shown = 0;
+      for (const ev of state.events) {
+        if (matchesFilter(ev)) {
+          elStream.appendChild(createCard(ev));
+          shown++;
+        }
+      }
+      elCount.textContent = `${shown} / ${state.events.length}`;
+      elEmpty.style.display = shown === 0 ? "block" : "none";
+    }
+
+    function appendEvent(ev) {
+      state.events.push(ev);
+      if (state.paused) return;
+      if (matchesFilter(ev)) {
+        elStream.appendChild(createCard(ev));
+        elEmpty.style.display = "none";
+        if (state.autoScroll) {
+          window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+        }
+      }
+      elCount.textContent = `${elStream.children.length} / ${state.events.length}`;
+    }
+
+    async function loadInfo() {
+      try {
+        const res = await fetch("/api/info");
+        const info = await res.json();
+        elTracePath.textContent = info.trace_file;
+        elTracePath.title = info.trace_file;
+      } catch {}
+    }
+
+    function connectSSE() {
+      const es = new EventSource("/api/stream");
+      es.onopen = () => {
+        elConnDot.className = "dot live";
+        elConnText.textContent = "Live SSE";
+      };
+      es.onerror = () => {
+        elConnDot.className = "dot err";
+        elConnText.textContent = "Reconnecting...";
+      };
+      es.addEventListener("reset", () => {
+        state.events = [];
+        renderAll();
+      });
+      es.onmessage = (msg) => {
+        try {
+          const ev = JSON.parse(msg.data);
+          appendEvent(ev);
+        } catch {}
+      };
+    }
+
+    elDir.addEventListener("change", renderAll);
+    elRpc.addEventListener("change", renderAll);
+    elSearch.addEventListener("input", renderAll);
+
+    document.getElementById("mutatedBtn").addEventListener("click", (e) => {
+      state.mutatedOnly = !state.mutatedOnly;
+      e.target.classList.toggle("active", state.mutatedOnly);
+      renderAll();
+    });
+    document.getElementById("hideHbBtn").addEventListener("click", (e) => {
+      state.hideHeartbeats = !state.hideHeartbeats;
+      e.target.classList.toggle("active", state.hideHeartbeats);
+      renderAll();
+    });
+    document.getElementById("autoScrollBtn").addEventListener("click", (e) => {
+      state.autoScroll = !state.autoScroll;
+      e.target.classList.toggle("active", state.autoScroll);
+    });
+    document.getElementById("pauseBtn").addEventListener("click", (e) => {
+      state.paused = !state.paused;
+      e.target.classList.toggle("active", state.paused);
+      e.target.textContent = state.paused ? "Resume" : "Pause";
+      if (!state.paused) renderAll();
+    });
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      state.events = [];
+      renderAll();
+    });
+
+    loadInfo();
+    connectSSE();
+  </script>
+</body>
+</html>
