@@ -43,6 +43,7 @@ func Run(cfg *config.Config, args []string) int {
 				HostBin:      cfg.RealHost,
 				ListenAddr:   "127.0.0.1:0",
 				TraceLogPath: cfg.TraceLogPath,
+				TapePath:     cfg.TapeLogPath,
 				Interceptor:  ic,
 				Job:          job,
 			})

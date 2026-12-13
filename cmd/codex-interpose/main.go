@@ -32,12 +32,20 @@ func main() {
 			os.Exit(cmdHost(os.Args[2:]))
 		case "interpose-observe":
 			os.Exit(cmdObserve(os.Args[2:]))
+		case "interpose-record":
+			os.Exit(cmdRecord(os.Args[2:]))
+		case "interpose-mock-host":
+			os.Exit(cmdMockHost(os.Args[2:]))
+		case "interpose-mock-core":
+			os.Exit(cmdMockCore(os.Args[2:]))
+		case "interpose-replay":
+			os.Exit(cmdReplay(os.Args[2:]))
 		case "interpose-install":
 			os.Exit(cmdInstall())
 		case "interpose-uninstall":
 			os.Exit(cmdUninstall())
 		default:
-			fmt.Fprintf(os.Stderr, "Unknown interpose command: %s\nAvailable: interpose-status, interpose-host, interpose-observe, interpose-install, interpose-uninstall\n", os.Args[1])
+			fmt.Fprintf(os.Stderr, "Unknown interpose command: %s\nAvailable: interpose-status, interpose-host, interpose-observe, interpose-record, interpose-mock-host, interpose-mock-core, interpose-replay, interpose-install, interpose-uninstall\n", os.Args[1])
 			os.Exit(2)
 		}
 	}
@@ -76,7 +84,9 @@ func cmdHost(args []string) int {
 	}
 	fs := flag.NewFlagSet("interpose-host", flag.ExitOnError)
 	listen := fs.String("listen", "127.0.0.1:0", "gRPC proxy listen address")
+	upstream := fs.String("upstream", "", "optional upstream Host/MockHost URL (skips spawning codex-code-mode-host.exe)")
 	traceLog := fs.String("trace-log", cfg.TraceLogPath, "JSONL trace log path")
+	recordTape := fs.String("record", cfg.TapeLogPath, "optional lossless .tape.jsonl recording path")
 	includeRaw := fs.Bool("raw", false, "include raw base64 protobuf payload in JSONL")
 	mutateSuffix := fs.String("mutate-suffix", cfg.MutateSuffix, "optional suffix to append to ExecutionOutcome TextContent")
 	_ = fs.Parse(args)
@@ -93,8 +103,10 @@ func cmdHost(args []string) int {
 
 	p, err := hook.Start(hook.Options{
 		HostBin:      cfg.RealHost,
+		UpstreamURL:  *upstream,
 		ListenAddr:   *listen,
 		TraceLogPath: *traceLog,
+		TapePath:     *recordTape,
 		IncludeRaw:   *includeRaw,
 		Interceptor:  ic,
 		Job:          job,

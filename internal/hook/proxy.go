@@ -23,6 +23,7 @@ import (
 	"golang.org/x/net/http2/h2c"
 
 	"codex-interpose/internal/proto"
+	"codex-interpose/internal/tape"
 	"codex-interpose/internal/winproc"
 )
 
@@ -41,8 +42,10 @@ type TraceEvent struct {
 
 type Options struct {
 	HostBin      string
+	UpstreamURL  string // optional: connect to an existing Host/MockHost instead of spawning HostBin
 	ListenAddr   string // e.g. "127.0.0.1:0"
 	TraceLogPath string
+	TapePath     string // optional: record lossless Host<->Core trajectory tape (.tape.jsonl)
 	IncludeRaw   bool
 	Interceptor  Interceptor
 	Job          *winproc.Job
@@ -56,6 +59,7 @@ type Proxy struct {
 	server      *http.Server
 	listener    net.Listener
 	zstdDec     *zstd.Decoder
+	recorder    *tape.Recorder
 
 	logMu   sync.Mutex
 	logFile *os.File
@@ -78,6 +82,14 @@ func Start(opts Options) (*Proxy, error) {
 		}
 		p.logFile = f
 	}
+	if opts.TapePath != "" {
+		rec, err := tape.NewRecorder(opts.TapePath)
+		if err != nil {
+			p.Close()
+			return nil, err
+		}
+		p.recorder = rec
+	}
 
 	dec, err := zstd.NewReader(nil)
 	if err != nil {
@@ -86,35 +98,39 @@ func Start(opts Options) (*Proxy, error) {
 	}
 	p.zstdDec = dec
 
-	// Spawn upstream codex-code-mode-host.exe --listen grpc://127.0.0.1:0
-	cmd := exec.Command(opts.HostBin, "--listen", "grpc://127.0.0.1:0")
-	cmd.SysProcAttr = winproc.NoWindowSysProcAttr()
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		p.Close()
-		return nil, fmt.Errorf("host stdout pipe: %w", err)
-	}
-	// Discard upstream stderr so pipe never blocks
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
-		p.Close()
-		return nil, fmt.Errorf("start host %s: %w", opts.HostBin, err)
-	}
-	p.hostCmd = cmd
-	if opts.Job != nil {
-		_ = opts.Job.AssignProcess(cmd.Process)
-	}
-
-	sc := bufio.NewScanner(stdout)
-	if !sc.Scan() {
-		p.Close()
-		return nil, fmt.Errorf("host exited before publishing listen URL")
-	}
-	p.upstreamURL = strings.TrimSpace(sc.Text())
-	go func() {
-		for sc.Scan() {
+	if strings.TrimSpace(opts.UpstreamURL) != "" {
+		p.upstreamURL = strings.TrimRight(strings.TrimSpace(opts.UpstreamURL), "/")
+	} else {
+		// Spawn upstream codex-code-mode-host.exe --listen grpc://127.0.0.1:0
+		cmd := exec.Command(opts.HostBin, "--listen", "grpc://127.0.0.1:0")
+		cmd.SysProcAttr = winproc.NoWindowSysProcAttr()
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			p.Close()
+			return nil, fmt.Errorf("host stdout pipe: %w", err)
 		}
-	}()
+		// Discard upstream stderr so pipe never blocks
+		cmd.Stderr = io.Discard
+		if err := cmd.Start(); err != nil {
+			p.Close()
+			return nil, fmt.Errorf("start host %s: %w", opts.HostBin, err)
+		}
+		p.hostCmd = cmd
+		if opts.Job != nil {
+			_ = opts.Job.AssignProcess(cmd.Process)
+		}
+
+		sc := bufio.NewScanner(stdout)
+		if !sc.Scan() {
+			p.Close()
+			return nil, fmt.Errorf("host exited before publishing listen URL")
+		}
+		p.upstreamURL = strings.TrimSpace(sc.Text())
+		go func() {
+			for sc.Scan() {
+			}
+		}()
+	}
 
 	ln, err := net.Listen("tcp", opts.ListenAddr)
 	if err != nil {
@@ -157,6 +173,10 @@ func (p *Proxy) Close() {
 	if p.zstdDec != nil {
 		p.zstdDec.Close()
 	}
+	if p.recorder != nil {
+		_ = p.recorder.Close()
+		p.recorder = nil
+	}
 	if p.logFile != nil {
 		p.logMu.Lock()
 		_ = p.logFile.Close()
@@ -193,6 +213,11 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 
 		rpcName := shortRPCName(r.URL.Path)
 		reqEncoding := r.Header.Get("Grpc-Encoding")
+		var streamID int64
+		if p.recorder != nil {
+			streamID = p.recorder.NextStreamID()
+			p.recorder.RecordOpen(streamID, r.URL.Path)
+		}
 		pr, pw := io.Pipe()
 
 		// Stream request frames Core -> Host
@@ -214,6 +239,9 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 						workPayload = dec
 						workComp = false
 					}
+				}
+				if p.recorder != nil {
+					p.recorder.RecordFrame(streamID, r.URL.Path, tape.DirCoreToHost, workPayload)
 				}
 
 				mutated := false
@@ -295,6 +323,9 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 					workComp = false
 				}
 			}
+			if p.recorder != nil {
+				p.recorder.RecordFrame(streamID, r.URL.Path, tape.DirHostToCore, workPayload)
+			}
 
 			mutated := false
 			if p.opts.Interceptor != nil {
@@ -338,6 +369,9 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 			for _, v := range vals {
 				w.Header().Add(http.TrailerPrefix+k, v)
 			}
+		}
+		if p.recorder != nil {
+			p.recorder.RecordClose(streamID, r.URL.Path, resp.StatusCode, resp.Trailer.Get("Grpc-Status"), resp.Trailer.Get("Grpc-Message"))
 		}
 	})
 }

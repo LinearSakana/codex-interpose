@@ -677,3 +677,18 @@ func replaceBytesField(data []byte, target protowire.Number, transform func([]by
 	}
 	return out, changed
 }
+
+// ExtractStringField returns the string value of the first matching protobuf string field.
+func ExtractStringField(data []byte, fieldNum int32) string {
+	return extractStringField(data, protowire.Number(fieldNum))
+}
+
+// RewriteStringField replaces a top-level protobuf string field in place while preserving all other fields.
+func RewriteStringField(data []byte, fieldNum int32, newVal string) ([]byte, bool) {
+	return replaceBytesField(data, protowire.Number(fieldNum), func(old []byte) ([]byte, bool) {
+		if string(old) == newVal {
+			return old, false
+		}
+		return []byte(newVal), true
+	})
+}

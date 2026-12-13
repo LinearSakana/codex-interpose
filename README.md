@@ -37,9 +37,11 @@ bin\codex-interpose.exe  [CLI Shim + 进程内 Host Hook 单二进制]
 
 ### 1.3 仓库结构与现有命令
 - `cmd/codex-interpose/main.go`：单二进制入口，管理子命令均以 `interpose-` 为前缀避免与 `codex` 原生命令冲突（`interpose-status` / `interpose-install` / `interpose-uninstall` / `interpose-host` / `interpose-observe`）。
+- `cmd/codex-interpose/debug.go`：本地隔离录制与重放调试子命令（`interpose-record` / `interpose-mock-host` / `interpose-mock-core` / `interpose-replay`）。
 - `internal/config/config.go`：环境变量覆盖（`CODEX_INTERPOSE_*`）与 WindowsApp 路径发现。
 - `internal/shim/shim.go`：CLI Shim 分发与 `--code-mode-host` 注入。
 - `internal/hook/`：`proxy.go`（HTTP/2 h2c gRPC 代理 + zstd 解码 + JSONL trace 输出）与 `middleware.go`（当前 `Interceptor` 钩子原型）。
+- `internal/tape/`：无损 Host ↔ Core 轨迹录制（`Recorder` / `.tape.jsonl`）与模拟端点重放（`MockHost` HTTP/2 gRPC 服务端、`MockCore` HTTP/2 gRPC 客户端）。
 - `internal/winproc/job_windows.go`：Windows Job Object 与 `CREATE_NO_WINDOW`。
 - `scripts/observe_server.py`、`scripts/workbench.html`、`scripts/observe.ps1`：基于 Python 标准库的 HTTP + SSE 微型观察服务端与单文件 HTML 可视化工作台（支持按方向/RPC/关键词筛选、嵌套 JSON 美化展开与高亮）。
 - `scratch/`：前期验证实验脚本及本次 rollout 审计脚本（运行时日志与产物已 `.gitignore`）。
@@ -51,6 +53,34 @@ go build -o bin\codex-interpose.exe ./cmd/codex-interpose
 .\bin\codex-interpose.exe interpose-install      # 写入用户级 CODEX_CLI_PATH
 .\bin\codex-interpose.exe interpose-uninstall    # 恢复官方直连
 .\scripts\observe.ps1 -Open                      # 启动可视化观察工作台 (http://127.0.0.1:18765)
+```
+
+### 1.4 本地隔离调试（录制真实轨迹 & Mock Host/Core 重放）
+当本地 Codex 自身已通过 `bin\codex-interpose.exe` 运行时，开发调试应编译到独立二进制（如 `bin\codex-interpose-dev.exe`）或直接运行 `go test ./...`，避免占用或覆盖线上二进制与 `%LOCALAPPDATA%\codex-interpose`。
+
+```powershell
+# 1. 编译隔离调试版（不影响正在运行的 bin\codex-interpose.exe）
+go build -o bin\codex-interpose-dev.exe ./cmd/codex-interpose
+
+# 2. 录制真实 Host <-> Core 轨迹（完全独立于当前 Codex Desktop）
+#    方式 A：一键拉起临时隔离 app-server + codex exec 录制单次真实会话
+.\bin\codex-interpose-dev.exe interpose-record --out scratch\real.tape.jsonl --sandbox read-only --prompt "Run exec_command to read the first 3 lines of go.mod"
+#    方式 B：仅启动录制代理，手动将外部 codex app-server --code-mode-host 指向打印出的 URL
+.\bin\codex-interpose-dev.exe interpose-record --out scratch\manual.tape.jsonl
+
+# 3. 一键全链路重放（MockCore -> 主程序 hook.Proxy -> MockHost，零真实进程/零 LLM 调用）
+.\bin\codex-interpose-dev.exe interpose-replay --tape scratch\real.tape.jsonl --trace-log scratch\replay_trace.jsonl
+.\bin\codex-interpose-dev.exe interpose-replay --tape scratch\real.tape.jsonl --mutate-suffix " [TEST]" --json
+
+# 4. 独立进程模式：将模拟 Host / 模拟 Core 分别暴露给主程序（interpose-host）
+.\bin\codex-interpose-dev.exe interpose-mock-host --tape scratch\real.tape.jsonl --listen grpc://127.0.0.1:0
+.\bin\codex-interpose-dev.exe interpose-host --upstream http://127.0.0.1:<mock_host_port> --trace-log scratch\debug_trace.jsonl
+.\bin\codex-interpose-dev.exe interpose-mock-core --tape scratch\real.tape.jsonl --target http://127.0.0.1:<proxy_port>
+
+#    注：MockCore 会自动重映射 live session_id 与 invocation_id，也可直接驱动挂载真实 codex-code-mode-host.exe 的 interpose-host。
+
+# 5. Go 集成测试（覆盖双端透传、OnRawToolOutput + OnExecutionOutcome 双向改写及二次录制回环）
+go test -v ./...
 ```
 
 ---

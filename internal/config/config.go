@@ -14,6 +14,7 @@ const (
 	EnvRealCLI      = "CODEX_INTERPOSE_REAL_CLI"
 	EnvRealHost     = "CODEX_INTERPOSE_REAL_HOST"
 	EnvTraceLog     = "CODEX_INTERPOSE_TRACE_LOG"
+	EnvTapeLog      = "CODEX_INTERPOSE_TAPE_LOG"
 	EnvShimLog      = "CODEX_INTERPOSE_SHIM_LOG"
 	EnvDisabled     = "CODEX_INTERPOSE_DISABLE"
 	EnvMutateSuffix = "CODEX_INTERPOSE_MUTATE_SUFFIX"
@@ -25,6 +26,7 @@ type Config struct {
 	RealCLI      string
 	RealHost     string
 	TraceLogPath string
+	TapeLogPath  string
 	ShimLogPath  string
 	Disabled     bool
 	MutateSuffix string
@@ -49,6 +51,7 @@ func Load() (*Config, error) {
 		RealCLI:      strings.TrimSpace(os.Getenv(EnvRealCLI)),
 		RealHost:     strings.TrimSpace(os.Getenv(EnvRealHost)),
 		TraceLogPath: strings.TrimSpace(os.Getenv(EnvTraceLog)),
+		TapeLogPath:  strings.TrimSpace(os.Getenv(EnvTapeLog)),
 		ShimLogPath:  strings.TrimSpace(os.Getenv(EnvShimLog)),
 		Disabled:     os.Getenv(EnvDisabled) == "1" || strings.EqualFold(os.Getenv(EnvDisabled), "true"),
 		MutateSuffix: os.Getenv(EnvMutateSuffix),

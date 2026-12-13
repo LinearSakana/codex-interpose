@@ -4,4 +4,5 @@ scratch/*.jsonl
 scratch/*.json
 scratch/*.log
 scratch/*.exe
+scratch/*.txt
 
