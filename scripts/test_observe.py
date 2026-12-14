@@ -24,7 +24,7 @@ class ObserverTests(unittest.TestCase):
         self.addCleanup(self.conn.close)
 
     def test_cache_is_text_and_scoped(self):
-        session, name = "a" * 32, "b" * 64 + ".txt"
+        session, name = "2026-12-14/" + "a" * 32, "b" * 24 + ".txt"
         file = self.root / session / name
         file.parent.mkdir(parents=True)
         file.write_bytes(b"<script>alert(1)</script>")

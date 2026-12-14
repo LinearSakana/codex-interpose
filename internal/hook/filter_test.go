@@ -188,7 +188,7 @@ func TestWaitAndTerminateMockHost(t *testing.T) {
 	}
 	index, err := os.ReadFile(filepath.Join(e.SessionDir("B"), "trajectory.jsonl"))
 	var entry hook.TraceEvent
-	if err != nil || json.Unmarshal(index, &entry) != nil || entry.Session != "B" || entry.Execution != "exec" || entry.Hook == nil || entry.Hook.Cache == "" || entry.Hook.Preview != "" || entry.Decoded != nil {
+	if err != nil || json.Unmarshal(index, &entry) != nil || entry.Session != "B" || entry.Execution != "exec" || entry.Hook == nil || len(entry.Hook.Cache) == 0 || entry.Hook.Preview != "" || entry.Decoded != nil {
 		t.Fatalf("cache index %s %v", index, err)
 	}
 }

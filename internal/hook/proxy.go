@@ -206,8 +206,8 @@ func (p *Proxy) emitTrace(ev TraceEvent) {
 	ev.Time = time.Now().Format(time.RFC3339Nano)
 	ev.Seq = p.seq.Add(1)
 	ev.PID = os.Getpid()
-	if ev.Hook != nil && ev.Hook.Cache != "" {
-		dir := p.opts.Filter.CacheDir(ev.Hook.Cache)
+	if ev.Hook != nil && len(ev.Hook.Cache) > 0 {
+		dir := p.opts.Filter.CacheDir(ev.Hook.Cache[0].Ref)
 		if err := indexCached(dir, ev); err != nil {
 			ev.Hook.Warning = strings.TrimSpace(ev.Hook.Warning + " cache index: " + err.Error())
 		}
@@ -458,7 +458,7 @@ func (p *Proxy) outcome(ctx context.Context, m filter.Meta, b []byte) ([]byte, b
 }
 
 func (p *Proxy) recordFrame(streamID int64, m filter.Meta, direction string, payload []byte, mutated bool, report *filter.Report) {
-	if p.logFile == nil && (report == nil || report.Cache == "") {
+	if p.logFile == nil && (report == nil || len(report.Cache) == 0) {
 		return
 	}
 	ev := TraceEvent{

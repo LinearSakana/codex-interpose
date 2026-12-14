@@ -70,6 +70,13 @@ func main() {
 	lines = append(lines, "sha1 "+h, "sha1 "+h, "浣犲ソ，涓\ue15f枃娴嬭瘯")
 	result, _ := json.Marshal(map[string]any{"exit_code": 0, "output": strings.Join(lines, "\n")})
 	run("6", "exec_command", "text(await tools.exec_command({cmd:'demo'}))", string(result))
+	var catalog []map[string]string
+	for i := range 10 {
+		catalog = append(catalog, map[string]string{"name": fmt.Sprintf("demo_%d", i), "description": strings.Repeat("example ", 100)})
+	}
+	data, _ := json.Marshal(catalog)
+	run("7", "", "text(ALL_TOOLS)", string(data))
+	run("8", "", "text(ALL_TOOLS.find(t => t.name === 'demo_1'))", "example")
 	done := start("CloseSession", session)
 	reply(done, "CloseSession", "")
 	closeStream(done, "CloseSession")

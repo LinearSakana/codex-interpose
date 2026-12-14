@@ -248,7 +248,7 @@ func printPrettyEvent(line string) {
 		mut = " [MUTATED]"
 	}
 	if d := ev.Hook; d != nil {
-		mut += fmt.Sprintf(" [%s %d→%d B %s]", d.Route, d.Before, d.After, d.Cache)
+		mut += fmt.Sprintf(" [%s %d→%d B %d files]", d.Route, d.Before, d.After, len(d.Cache))
 	}
 	ts := ev.Time
 	if len(ts) >= 19 {

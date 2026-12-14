@@ -6,13 +6,13 @@ import (
 )
 
 func init() {
-	register("limit", func(m Meta, blocks []string) string {
+	register("limit", NeverWorse(func(m Meta, blocks []string) string {
 		if n := Total(blocks); n > m.LimitBytes {
 			limit(blocks, n, m.LimitBytes)
 			return "head + tail"
 		}
 		return ""
-	})
+	}))
 }
 
 func Total(in []string) (n int) {

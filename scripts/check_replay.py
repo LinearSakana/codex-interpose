@@ -72,15 +72,17 @@ def check(snapshot: Path, replay: Path, cache: Path):
         changes.update(s["name"] for s in h.get("steps", []) if s["changed"])
         before += h["before"]
         after += h["after"]
-        if h.get("cache"):
+        for item in h.get("cache", []):
             folder = hashlib.sha256(sid.encode()).hexdigest()[:32]
-            file = (cache / h["cache"]).resolve()
+            file = (cache / item["ref"]).resolve()
             key = file.relative_to(cache.resolve()).as_posix()
-            require(re.fullmatch(rf"(?:{folder}/[a-f0-9]{{64}}|\d{{4}}-\d{{2}}-\d{{2}}/{folder}/[a-f0-9]{{24}})\.(txt|json)", key), tag + " cache outside session")
+            require(re.fullmatch(rf"\d{{4}}-\d{{2}}-\d{{2}}/{folder}/[a-f0-9]{{24}}\.(txt|json)", key), tag + " cache outside session")
             data = file.read_bytes()
             require(hashlib.sha256(data).hexdigest()[:len(file.stem)] == file.stem, tag + " cache hash mismatch")
             recovered = json.loads(data) if file.suffix == ".json" else [data.decode()]
-            require(recovered == texts, tag + " cached original differs")
+            require(len(data) == item["bytes"], tag + " file size mismatch")
+            if not item.get("strategy"):
+                require(recovered == texts, tag + " cached original differs")
             cached += 1
     require(not any(originals.values()), "missing outcomes")
     require(linked == frames(source)["CompleteToolCall", "core->host"], "missing tool completions")

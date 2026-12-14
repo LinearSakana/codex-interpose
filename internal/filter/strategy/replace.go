@@ -8,7 +8,7 @@ import (
 // User-defined RE2 substitutions support capture groups. Bound expansion
 // before applying another match to avoid multiplying large responses.
 func Substitute(re *regexp.Regexp, replacement string) Func {
-	return each(func(_ Meta, s string) (string, string) {
+	return NeverWorse(each(func(_ Meta, s string) (string, string) {
 		indexes := re.FindAllStringSubmatchIndex(s, 4097)
 		if len(indexes) > 4096 {
 			return s, "over 4096 matches"
@@ -27,5 +27,5 @@ func Substitute(re *regexp.Regexp, replacement string) Func {
 			last = idx[1]
 		}
 		return string(append(b, s[last:]...)), fmt.Sprintf("%d matches", len(indexes))
-	})
+	}))
 }

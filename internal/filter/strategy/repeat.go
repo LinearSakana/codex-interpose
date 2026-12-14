@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() { register("repeat", plain(compactRepeat)) }
+func init() { register("repeat", NeverWorse(plain(compactRepeat))) }
 
 // Recognize a whole periodic line, never infer repetition from a sample.
 func compactRepeat(_ Meta, s string) (string, string) {

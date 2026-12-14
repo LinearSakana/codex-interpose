@@ -40,6 +40,17 @@
       "filters": ["envelope", "ansi", "inline_data"]
     },
     {
+      "name": "short-summary",
+      "when": {
+        "stage": "outcome",
+        "tools": ["mcp__*summary", "*.update_running_summary"],
+        "failed": false,
+        "text": "Running summary updated\\."
+      },
+      "action": "filter",
+      "filters": ["envelope", "shorten_summary"]
+    },
+    {
       "name": "shell",
       "when": { "tools": ["exec_command", "write_stdin"] },
       "action": "filter",

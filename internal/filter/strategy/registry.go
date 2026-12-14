@@ -4,7 +4,21 @@ import (
 	"maps"
 )
 
+// Part is one independently useful text or JSON object. Metadata is visible in trace and index.
+type Part struct {
+	Content  string
+	JSON     bool
+	Metadata map[string]string
+}
+
+// Cache adds files to this outcome. The pure renderer receives their final absolute paths
+// in order. The engine publishes its hint only after every write succeeds.
+type Cache func(parts []Part, render func(paths []string) string)
+
 type Meta struct {
+	Cache       Cache
+	GuardGrowth func()
+
 	LimitBytes, SharedChars              int
 	Session, Execution, Cell, Invocation string
 	Tools                                []string
@@ -60,4 +74,15 @@ func plain(fn transform) Func {
 		}
 		return fn(m, s)
 	})
+}
+
+// NeverWorse opts a strategy into Unicode character comparisons at the step
+// and final output (including rendered cache hints) boundaries.
+func NeverWorse(fn Func) Func {
+	return func(m Meta, blocks []string) string {
+		if m.GuardGrowth != nil {
+			m.GuardGrowth()
+		}
+		return fn(m, blocks)
+	}
 }

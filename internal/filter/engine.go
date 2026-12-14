@@ -1,7 +1,7 @@
 package filter
 
 import (
-	"path/filepath"
+	"codex-interpose/internal/persist"
 	"slices"
 	"strings"
 	"time"
@@ -19,22 +19,23 @@ type Step struct {
 }
 
 type Report struct {
-	Stage        string `json:"stage"`
-	Revision     string `json:"revision,omitempty"`
-	Route        string `json:"route"`
-	State        string `json:"state,omitempty"`
-	Action       string `json:"action"`
-	Failed       bool   `json:"failed,omitempty"`
-	Before       int    `json:"before"`
-	After        int    `json:"after"`
-	Blocks       int    `json:"blocks"`
-	Steps        []Step `json:"steps,omitempty"`
-	Cache        string `json:"cache,omitempty"`
-	CacheEnabled bool   `json:"cache_enabled"`
-	Preview      string `json:"input_preview,omitempty"`
-	Warning      string `json:"warning,omitempty"`
-	Error        string `json:"error,omitempty"`
-	Elapsed      int64  `json:"elapsed_us"`
+	Stage        string      `json:"stage"`
+	Revision     string      `json:"revision,omitempty"`
+	Route        string      `json:"route"`
+	State        string      `json:"state,omitempty"`
+	Action       string      `json:"action"`
+	Failed       bool        `json:"failed,omitempty"`
+	Before       int         `json:"before"`
+	After        int         `json:"after"`
+	Blocks       int         `json:"blocks"`
+	Steps        []Step      `json:"steps,omitempty"`
+	Cache        []CacheFile `json:"cache,omitempty"`
+	CacheEnabled bool        `json:"cache_enabled"`
+	Preview      string      `json:"input_preview,omitempty"`
+	Warning      string      `json:"warning,omitempty"`
+	Rollback     string      `json:"rollback,omitempty"`
+	Error        string      `json:"error,omitempty"`
+	Elapsed      int64       `json:"elapsed_us"`
 }
 
 func Preview(s string, n int) string { return strategy.Preview(s, n) }
@@ -71,31 +72,18 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 	}
 
 	m.LimitBytes, m.SharedChars = r.LimitBytes, r.SharedChars
-	var suffix string
-	save := func() bool {
-		ref, err := e.save(m.Session, in)
-		if err != nil {
-			report.Error = "cache: " + err.Error()
-			return false
-		}
-		report.Cache = ref
-		suffix = "\n[interpose · 原文 " + filepath.Join(e.cacheDir, filepath.FromSlash(ref)) + " · 仅在必要时按字节切片读取，每次最多 4096 B，勿整份载入]"
-		return true
-	}
-	if report.CacheEnabled {
-		if !save() {
-			return in, report
-		}
-
-	}
-	report.CacheEnabled = report.CacheEnabled || route.CacheOnChange
+	always := report.CacheEnabled
+	report.CacheEnabled = always || route.CacheOnChange
+	cache := plan{bucket: persist.Today(e.cacheDir, m.Session)}
+	guarded := false
 	out = slices.Clone(in)
 	size := n
 	for _, id := range route.Filters {
 		step := Step{Name: id, Before: size}
 		// An unchanged result that already fits needs no reference or clipping.
 		if id == "limit" && (size > m.LimitBytes || !slices.Equal(out, in)) {
-			m.LimitBytes -= len(suffix)
+			cache.fallback(in)
+			m.LimitBytes -= len(cache.suffix)
 			if m.LimitBytes < 128 {
 				report.Error = "cache reference exceeds budget"
 				return in, report
@@ -103,7 +91,18 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 		}
 
 		prev := slices.Clone(out)
+		candidate := cache
+		m.Cache = nil
+		if report.CacheEnabled {
+			m.Cache = func(parts []strategy.Part, render func([]string) string) { candidate.add(id, parts, render) }
+		}
+		guard := false
+		m.GuardGrowth = func() { guard = true }
 		step.Note = r.transforms[id](m, out)
+		if guard && characters(out) > characters(prev) {
+			out = prev
+			step.Note = "never worse"
+		}
 		step.Changed = !slices.Equal(prev, out)
 		size = strategy.Total(out)
 		if size > 2*n+4096 {
@@ -111,6 +110,8 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 			return in, report
 		}
 		if step.Changed {
+			cache = candidate
+			guarded = guarded || guard
 			for _, v := range out {
 				if !utf8.ValidString(v) {
 					report.Error = "invalid UTF-8: " + id
@@ -122,20 +123,41 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 		report.Steps = append(report.Steps, step)
 	}
 	changed := !slices.Equal(in, out)
-	if changed {
-		if route.CacheOnChange && !save() {
+	if changed && report.CacheEnabled {
+		cache.fallback(in)
+		if !utf8.ValidString(cache.suffix) {
+			report.Error = "invalid cache hint"
 			return in, report
 		}
-		report.Preview = Preview(strings.Join(in, "\n"), 1200)
-	}
-	if changed && suffix != "" {
 		for i := len(out) - 1; i >= 0; i-- {
 			if out[i] != in[i] {
-				out[i] += suffix
+				out[i] += cache.suffix
 				break
 			}
 		}
 	}
+	if changed && guarded && characters(out) > characters(in) {
+		report.Rollback = "never worse"
+		out, changed = in, false
+		cache = plan{bucket: cache.bucket}
+	}
+	if always || changed && report.CacheEnabled {
+		cache.fallback(in)
+		if err := cache.publish(); err != nil {
+			report.Error = "cache: " + err.Error()
+			return in, report
+		}
+		report.Cache = cache.files
+	}
+	if changed {
+		report.Preview = Preview(strings.Join(in, "\n"), 1200)
+	}
 	report.After = strategy.Total(out)
 	return out, report
+}
+func characters(blocks []string) (n int) {
+	for _, s := range blocks {
+		n += utf8.RuneCountInString(s)
+	}
+	return
 }

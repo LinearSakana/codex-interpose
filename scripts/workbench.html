@@ -690,13 +690,13 @@
    <div><small>文本字节 · ${delta > 0 ? "减少 " + Math.round((delta / h.before) * 100) + "%" : delta < 0 ? "增加 " + -delta + " B" : "无变化"}</small><strong>${esc(h.before)} → ${esc(h.after)}</strong></div>
    <div><small>Hook 用时</small><strong>${h.elapsed_us < 1000 ? Number(h.elapsed_us) + " μs" : (h.elapsed_us / 1000).toFixed(2) + " ms"}</strong></div></div>
    <div class="info"><span>${esc(h.stage)} · ${esc(h.state || "")} ${esc(h.blocks)} 个文本块</span><span>规则 ${esc(h.revision || "—")}</span>
-   <span class="${h.cache ? "host" : ""}">${h.cache ? "已缓存原文" : h.cache_enabled ? "未写入缓存" : "缓存未启用"}</span>${h.failed ? '<span class="bad">检测到失败</span>' : ""}</div>`;
-          if (h.error || h.warning)
-            html += `<pre class="bad">${esc([h.warning, h.error].filter(Boolean).join("\n"))}</pre>`;
+   <span class="${h.cache ? "host" : ""}">${h.cache ? "已缓存" : h.cache_enabled ? "未写入缓存" : "缓存未启用"}</span>${h.failed ? '<span class="bad">检测到失败</span>' : ""}</div>`;
+          if (h.error || h.warning || h.rollback)
+            html += `<pre class="bad">${esc([h.warning, h.error, h.rollback].filter(Boolean).join("\n"))}</pre>`;
           if (h.steps?.length)
             html += `<h3>策略执行顺序</h3><div class="steps">${h.steps.map((st) => `<div class="step ${st.changed ? "hit" : ""}"><span>${st.changed ? "✓" : "·"}</span><b>${esc(st.name)}</b><small>${esc(st.note)}</small><span>${esc(st.before)} → ${esc(st.after)} B</span></div>`).join("")}</div>`;
-          if (h.cache)
-            html += `<div class="line cache"><code>${esc(h.cache)}</code><button id="readCache">读取缓存原文</button></div><pre id="original" hidden></pre>`;
+          for (const file of h.cache || [])
+            html += '<div class="line cache"><code>' + esc(file.strategy || "原文") + " · " + esc(file.ref) + " · " + size(file.bytes) + " " + esc(JSON.stringify(file.metadata || {})) + '</code><button data-ref="' + esc(file.ref) + '">读取缓存</button></div><pre hidden></pre>';
           if (h.input_preview)
             html += `<h3>改写前 · 预览</h3><pre class="before">${esc(h.input_preview)}</pre>`;
         }
@@ -744,22 +744,21 @@
             tab = "all";
             render();
           };
-        if ($("readCache"))
-          $("readCache").onclick = async () => {
-            const pre = $("original"),
-              btn = $("readCache");
+        for (const btn of document.querySelectorAll("button[data-ref]"))
+          btn.onclick = async () => {
+            const pre = btn.parentNode.nextElementSibling;
             if (pre.textContent) {
               pre.hidden = !pre.hidden;
-              btn.textContent = pre.hidden ? "读取缓存原文" : "收起原文";
+              btn.textContent = pre.hidden ? "读取缓存" : "收起";
               return;
             }
             btn.disabled = true;
             try {
-              if (!/^(?:[a-f0-9]{32}\/[a-f0-9]{64}|\d{4}-\d{2}-\d{2}\/[a-f0-9]{32}\/[a-f0-9]{24})\.(txt|json)$/.test(h.cache)) throw Error();
-              const response = await fetch("/api/cache/" + h.cache);
+              if (!/^\d{4}-\d{2}-\d{2}\/[a-f0-9]{32}\/[a-f0-9]{24}\.(txt|json)$/.test(btn.dataset.ref)) throw Error();
+              const response = await fetch("/api/cache/" + btn.dataset.ref);
               if (!response.ok) throw Error();
               pre.textContent = await response.text();
-              btn.textContent = "收起原文";
+              btn.textContent = "收起";
             } catch {
               pre.textContent = "无法读取缓存。请检查缓存目录和文件。";
             } finally {
