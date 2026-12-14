@@ -1,12 +1,12 @@
+# Build & binaries
 bin/
 *.exe
-*.cache/
-output/playwright/
-.playwright-cli/
-__pycache__/
-scratch/*.jsonl
-scratch/*.json
-scratch/*.log
-scratch/*.exe
-scratch/*.txt
 
+# Caches & Python
+*.cache/
+__pycache__/
+
+# Local scratch & tool outputs
+scratch/
+output/
+.playwright-cli/
