@@ -223,7 +223,7 @@ func cmdReplay(args []string) int {
 	fs := flag.NewFlagSet("interpose-replay", flag.ExitOnError)
 	tapePath := fs.String("tape", "", "path to recorded .tape.jsonl file")
 	traceLog := fs.String("trace-log", "", "optional JSONL trace log path for visual workbench")
-	rules := fs.String("rules", "builtin", "policy JSON, builtin or off")
+	rules := fs.String("rules", "builtin", "builtin or off")
 	cache := fs.String("cache-dir", "", "opt-in route cache (default <trace-log or tape>.cache)")
 	includeRaw := fs.Bool("raw", false, "include raw_b64 in trace log")
 	mutateSuffix := fs.String("mutate-suffix", "", "optional SuffixInterceptor text to smoke-test mutations")

@@ -51,7 +51,7 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 		}
 		report.Elapsed = time.Since(start).Microseconds()
 	}()
-	r, w := e.snapshot()
+	r, w := e.active, e.warning
 	report.Warning = w
 	if r == nil || m.Session == "" {
 		return in, report

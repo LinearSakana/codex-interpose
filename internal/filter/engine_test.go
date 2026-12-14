@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
+
 	"unicode/utf8"
 )
 
@@ -53,7 +53,7 @@ func TestCacheIsolationAndBudget(t *testing.T) {
 	if err := os.WriteFile(policy, []byte(`{"version":1,"routes":[{"name":"budget","when":{"min_bytes":24001},"action":"filter","cache":true,"filters":["limit"]}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	e := Open(policy, root)
+	e := fixture(t, policy, root)
 	in := []string{"开始" + strings.Repeat("中文", 3000), strings.Repeat("B", 8000), strings.Repeat("🪴", 6000) + "结束"}
 	m := Meta{Session: "../A", RPC: "Wait", Stage: "outcome"}
 	out, r := e.Process(m, in)
@@ -79,7 +79,7 @@ func TestCacheIsolationAndBudget(t *testing.T) {
 	}
 	file := filepath.Join(root, "as-file")
 	os.WriteFile(file, []byte("test"), 0600)
-	out, r = Open(policy, file).Process(m, in)
+	out, r = fixture(t, policy, file).Process(m, in)
 	if !slices.Equal(out, in) || r.Error == "" || r.After != r.Before || r.Cache != "" {
 		t.Fatal("cache failure not rolled back")
 	}
@@ -127,7 +127,7 @@ func TestDefaultProtectionAndRepeat(t *testing.T) {
 		t.Fatal("corrupted cache not repaired")
 	}
 }
-func TestCustomFilesAndReload(t *testing.T) {
+func TestOfflineValidationAndImmutableRules(t *testing.T) {
 	dir := t.TempDir()
 	os.Mkdir(filepath.Join(dir, "rules.d"), 0700)
 	policy := filepath.Join(dir, "rules.json")
@@ -142,11 +142,11 @@ func TestCustomFilesAndReload(t *testing.T) {
   {"name":"shell","when":{"tools":["exec_*"],"sessions":["s*"],"source":"echo","text":"#","min_bytes":3,"max_bytes":8},"action":"filter","filters":["local"]},
   {"name":"shadow","when":{"stage":"raw"},"action":"cache"}]}`)
 	write(extra, `{"pattern":"#(.*)","replace":"$1!"}`)
-	e := Open(policy, dir)
+	e := fixture(t, policy, dir)
 	m := Meta{RPC: "Execute", Session: "sess", Tools: []string{"exec_command"}, Source: "echo", Stage: "outcome"}
 	run := func(want string, warn bool) {
 		t.Helper()
-		e.next = time.Time{}
+
 		got, r := e.Process(m, []string{"#ok"})
 		if got[0] != want || (r.Warning != "") != warn || r.Error != "" {
 			t.Fatalf("%q %+v", got, r)
@@ -154,9 +154,15 @@ func TestCustomFilesAndReload(t *testing.T) {
 	}
 	run("ok!", false)
 	write(extra, `{"pattern":"["}`)
-	run("ok!", true)
+	if Check(policy) == nil {
+		t.Fatal("invalid RE2")
+	}
+	run("ok!", false)
 	write(extra, `{"pattern":"#","replace":"new "}`)
-	run("new ok", false)
+	run("ok!", false)
+	if Open(policy, dir).Warning() == "" {
+		t.Fatal("runtime accepted external rules")
+	}
 	m.Tools = nil
 	run("#ok", false)
 	m.Tools = []string{"exec_command"}
@@ -166,9 +172,15 @@ func TestCustomFilesAndReload(t *testing.T) {
 		t.Fatal(r)
 	}
 	write(policy, `{"version":1,"typo":true}`)
-	invalid := Open(policy, dir)
-	got, r = invalid.Process(m, []string{"#ok"})
-	if r.Warning == "" || got[0] != "#ok" {
-		t.Fatal(r)
+	if Check(policy) == nil {
+		t.Fatal("unknown field")
 	}
+}
+func fixture(t *testing.T, file, root string) *Engine {
+	t.Helper()
+	r, err := load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Engine{active: r, cacheDir: root}
 }

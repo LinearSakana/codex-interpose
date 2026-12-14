@@ -27,7 +27,7 @@ type Func func(Meta, []string) string
 type transform func(Meta, string) (string, string)
 
 // Every native strategy registers in its own file during package init.
-// An engine gets a private copy to extend with local replacement files.
+// Basic (hash) and extended (inline_data) Go strategies share this registry.
 var native = make(map[string]Func)
 
 func register(id string, fn Func) {

@@ -70,10 +70,7 @@ func Load() (*Config, error) {
 		cfg.ShimLogPath = filepath.Join(dataDir, "shim.log")
 	}
 	if cfg.Rules == "" {
-		cfg.Rules = filepath.Join(dataDir, "rules.json")
-		if _, err := os.Stat(cfg.Rules); os.IsNotExist(err) {
-			cfg.Rules = "builtin"
-		}
+		cfg.Rules = "builtin"
 	}
 
 	if cfg.RealCLI == "" || cfg.RealHost == "" {

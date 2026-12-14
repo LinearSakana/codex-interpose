@@ -4,17 +4,16 @@ package filter
 
 import (
 	"bytes"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
-	"time"
 
 	"codex-interpose/internal/filter/strategy"
 )
@@ -219,101 +218,80 @@ func (r *rules) selectRoute(m Meta, blocks []string, n int) route {
 	return route{Name: "unmatched", Action: "pass"}
 }
 
-// Engine is shared by concurrent streams. A request uses one immutable
-// snapshot, including when a new config is being saved.
+//go:embed default.d/*.json
+var extensions embed.FS
+
+var compiled = func() *rules {
+	files, err := readExtensions(extensions, "default.d")
+	if err != nil {
+		panic(err)
+	}
+	r, err := parse(Defaults, files)
+	if err != nil {
+		panic(err)
+	}
+	return r
+}()
+
 type Engine struct {
-	cacheDir, file string
-	mu             sync.Mutex
-	active         *rules
-	warning        string
-	next           time.Time
-	last           string
+	cacheDir string
+	active   *rules
+	warning  string
 }
 
-// An optional sibling folder my-rules.d contains one file per local
-// replacement. File name (without .json) is the strategy ID in routes.
-func load(file string) ([]byte, map[string][]byte, error) {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return nil, nil, err
-	}
-	dir := strings.TrimSuffix(file, filepath.Ext(file)) + ".d"
-	entries, err := os.ReadDir(dir)
-	if os.IsNotExist(err) {
-		return data, nil, nil
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	var files = map[string][]byte{}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			return nil, nil, err
-		}
-		files[strings.TrimSuffix(entry.Name(), ".json")] = b
-	}
-	return data, files, nil
-}
-
-// Open uses an embedded policy for "builtin" and disables filtering for "off".
-// File errors are reported on traces. If no good snapshot exists, pass through.
-func Open(file, cacheDir string) *Engine {
-	if strings.EqualFold(file, "off") {
+func Open(mode, cacheDir string) *Engine {
+	switch strings.ToLower(mode) {
+	case "off":
 		return nil
+	case "", "builtin":
+		return &Engine{active: compiled, cacheDir: cacheDir}
+	default:
+		return &Engine{warning: "external rules are no longer loaded; rebuild with internal/filter/default.json and default.d"}
 	}
-	e := &Engine{cacheDir: cacheDir, file: file}
-	if file == "" || file == "builtin" {
-		e.file = ""
-		var err error
-		e.active, err = parse(Defaults, nil)
-		if err != nil {
-			e.warning = err.Error()
-		}
-	} else {
-		e.snapshot()
-	}
-	return e
-}
-
-func (e *Engine) snapshot() (*rules, string) {
-	if e.file == "" {
-		return e.active, e.warning
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if time.Now().Before(e.next) {
-		return e.active, e.warning
-	}
-	e.next = time.Now().Add(time.Second)
-	data, files, err := load(e.file)
-	if err != nil {
-		e.last = ""
-		e.warning = err.Error()
-		return e.active, e.warning
-	}
-	extra, _ := json.Marshal(files)
-	signature := digest(string(data) + string(extra))
-	if e.last == signature {
-		return e.active, e.warning
-	}
-	e.last = signature
-	next, err := parse(data, files)
-	if err != nil {
-		e.warning = err.Error()
-		return e.active, e.warning
-	}
-	e.active, e.warning = next, ""
-	return e.active, ""
 }
 
 func (e *Engine) Warning() string {
 	if e == nil {
 		return ""
 	}
-	_, w := e.snapshot()
-	return w
+	return e.warning
+}
+
+// Check validates source files offline. Runtime engines only use compiled rules.
+func Check(file string) error {
+	_, err := load(file)
+	return err
+}
+
+func load(file string) (*rules, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	dir := strings.TrimSuffix(file, filepath.Ext(file)) + ".d"
+	files, err := readExtensions(os.DirFS(dir), ".")
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	return parse(data, files)
+}
+
+func readExtensions(root fs.FS, dir string) (map[string][]byte, error) {
+	entries, err := fs.ReadDir(root, dir)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		data, err := fs.ReadFile(root, path.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		files[strings.TrimSuffix(name, ".json")] = data
+	}
+	return files, nil
 }

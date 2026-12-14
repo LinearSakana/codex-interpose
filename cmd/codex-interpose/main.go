@@ -110,9 +110,8 @@ func cmdRules(args []string) int {
 		}
 	}
 	if *check != "" {
-		engine := filter.Open(*check, "")
-		if w := engine.Warning(); w != "" {
-			fmt.Fprintln(os.Stderr, w)
+		if err := filter.Check(*check); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		fmt.Println("OK", *check)
@@ -132,7 +131,7 @@ func cmdHost(args []string) int {
 	listen := fs.String("listen", "127.0.0.1:0", "gRPC proxy listen address")
 	upstream := fs.String("upstream", "", "optional upstream Host/MockHost URL (skips spawning codex-code-mode-host.exe)")
 	traceLog := fs.String("trace-log", cfg.TraceLogPath, "JSONL trace log path")
-	rules := fs.String("rules", cfg.Rules, "policy JSON, builtin or off")
+	rules := fs.String("rules", cfg.Rules, "builtin or off")
 	cache := fs.String("cache-dir", cfg.CacheDir, "opt-in route cache (default <trace-log>.cache)")
 	recordTape := fs.String("record", cfg.TapeLogPath, "optional lossless .tape.jsonl recording path")
 	includeRaw := fs.Bool("raw", false, "include raw base64 protobuf payload in JSONL")
