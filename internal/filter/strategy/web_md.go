@@ -1,6 +1,7 @@
 package strategy
 
 import (
+	"io"
 	"regexp"
 	"strings"
 
@@ -12,12 +13,37 @@ func init() { registerCached("web_md", each(webMarkdown)) }
 var htmlTag = regexp.MustCompile(`(?i)</?[a-z][a-z0-9-]*(?:\s|/?>)`)
 var webMode = regexp.MustCompile(`(?m)^\s*(?://|#)\s*interpose:web\s*$`)
 
+// The tree builder implicitly closes raw text at EOF. Check the tokens first
+// so a truncated element cannot hide the next command's output.
+func closedRawText(s string) bool {
+	z := html.NewTokenizer(strings.NewReader(s))
+	var open string
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return z.Err() == io.EOF && open == ""
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, _ := z.TagName()
+			switch string(name) {
+			case "script", "style":
+				// HTML ignores the self-closing slash on non-void elements.
+				open = string(name)
+			}
+		case html.EndTagToken:
+			name, _ := z.TagName()
+			if string(name) == open {
+				open = ""
+			}
+		}
+	}
+}
+
 func webMarkdown(m Meta, s string) (string, string) {
 	t := strings.TrimSpace(s)
 	if !strings.HasPrefix(t, "<") || len(m.Tools) > 1 && !webMode.MatchString(m.Source) {
 		return s, ""
 	}
-	if len(htmlTag.FindAllStringIndex(head(t, 1024), 4)) < 4 {
+	if len(htmlTag.FindAllStringIndex(head(t, 1024), 4)) < 4 || !closedRawText(t) {
 		return s, ""
 	}
 	doc, err := html.Parse(strings.NewReader(t))

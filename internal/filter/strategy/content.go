@@ -117,6 +117,15 @@ var summaryTool = regexp.MustCompile("(?:^mcp__.*summary|[.]update_running_summa
 // Auto unwraps one block, then dispatches its line-aligned spans.
 func Auto(m Meta, s string, run Run, summary Func) string {
 	apply := func(id, text string) string { return run(id, text, native[id]) }
+	slim := func(v string) string {
+		if len(v) < 512 {
+			return v
+		}
+		return run("md_slim", v, each(func(m Meta, v string) (string, string) {
+			m.Tools = nil
+			return slimMarkdown(m, v)
+		}))
+	}
 	s = apply("envelope", s)
 	if s == "Running summary updated." && summary != nil && slices.ContainsFunc(m.Tools, summaryTool.MatchString) {
 		return run("shorten_summary", s, summary)
@@ -133,10 +142,7 @@ func Auto(m Meta, s string, run Run, summary Func) string {
 	}
 	if len(s) >= 512 && slices.ContainsFunc(m.Tools, webTool.MatchString) {
 		if v := apply("web_md", s); v != s {
-			return run("md_slim", v, each(func(m Meta, v string) (string, string) {
-				m.Tools = nil
-				return slimMarkdown(m, v)
-			}))
+			return slim(v)
 		}
 	}
 	if len(s) > 8<<20 {
@@ -161,10 +167,7 @@ func Auto(m Meta, s string, run Run, summary Func) string {
 			m.Tools = nil
 			return webMarkdown(m, v)
 		})); v != s {
-			return run("md_slim", v, each(func(m Meta, v string) (string, string) {
-				m.Tools = nil
-				return slimMarkdown(m, v)
-			}))
+			return slim(v)
 		}
 	}
 	// A grep hit may contain fence delimiters or Markdown headings in matched text.
@@ -173,10 +176,7 @@ func Auto(m Meta, s string, run Run, summary Func) string {
 	// Avoid stripping comments inside a search match or a JSON value.
 	preview := head(trimmed, 2048)
 	if !source && !isGrep && !diffStart.MatchString(s) && (markdown.MatchString(preview) || badge.MatchString(preview) || slices.ContainsFunc(m.Tools, webTool.MatchString)) {
-		s = run("md_slim", s, each(func(m Meta, v string) (string, string) {
-			m.Tools = nil
-			return slimMarkdown(m, v)
-		}))
+		s = slim(s)
 	}
 	if !source && isGrep {
 		if v := apply("grep_group", s); v != s {

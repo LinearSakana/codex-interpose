@@ -21,7 +21,7 @@ func TestLockfile(t *testing.T) {
 			t.Error(got)
 		}
 	}
-	for _, raw := range []string{"[[package]]\nname = \"bad\"", "lockfileVersion: 9\npackages:\n  unknown:", "{\"lockfileVersion\":1}", "diff --git a/yarn.lock b/yarn.lock\n# yarn lockfile v1"} {
+	for _, raw := range []string{"[[package]]\nname = \"lib\"\nversion = \"1\"\nFAIL build failed", "[[package]]\nname = \"bad\"", "lockfileVersion: 9\npackages:\n  unknown:", "{\"lockfileVersion\":1}", "diff --git a/yarn.lock b/yarn.lock\n# yarn lockfile v1"} {
 		if got, _ := lockfile(Meta{}, raw); got != raw {
 			t.Error(raw)
 		}

@@ -83,12 +83,19 @@ func TestAutoFreeAndProtected(t *testing.T) {
 	if !slices.Equal(got, protected) || len(r.Cache) > 0 {
 		t.Fatal(r.Steps)
 	}
-	partialHTML := "HTTP/1.1 200 OK\n\n<!DOCTYPE html><html><body><h1>Cut</h1><script>" + strings.Repeat("hidden();", 200)
+	partialHTML := "HTTP/1.1 200 OK\n\n<!DOCTYPE html><html><body><h1>Cut</h1><script>" + strings.Repeat("hidden();", 200) + "</script>"
 	fragmentHTML := "<div><h1>Frag</h1><p>ok</p><script>" + strings.Repeat("hidden();", 200) + "</script></div>"
 	metaMD := "---\ntitle: Doc\n---\n\n# Heading\n<!--" + strings.Repeat("noise", 120) + "-->\nbody"
 	got, r = e.Process(m, []string{"before\n" + html + "\nafter", metaMD, partialHTML, fragmentHTML})
 	if len(r.Cache) != 1 || !strings.Contains(got[0], "before\n# Keep\nafter") || strings.Contains(got[1], "noise") || !strings.Contains(got[2], "HTTP/1.1 200 OK\n\n# Cut") || strings.Contains(got[2], "hidden") || !strings.Contains(got[3], "# Frag") || strings.Contains(got[3], "hidden") {
 		t.Fatal(got, r.Steps)
+	}
+	tail := strings.Repeat("hidden();", 80) + "\nFAIL build failed"
+	short := "# A\n<!--" + strings.Repeat("x", 500) + "-->" // 511 B
+	mixed := []string{"<div><p>visible</p><script>" + tail, "HTTP/1.1 200 OK\n<html><p>visible</p><style>" + tail, short, short + "\n"}
+	got, r = e.Process(m, mixed)
+	if !slices.Equal(got[:3], mixed[:3]) || strings.Contains(got[3], "<!--") {
+		t.Fatal(r.Steps)
 	}
 	m.Source = "// interpose:minify"
 	got, r = e.Process(m, []string{arr})

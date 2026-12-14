@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 func init() { registerCached("lockfile", each(lockfile)) }
@@ -22,10 +24,10 @@ func lockfile(_ Meta, s string) (string, string) {
 		packages = npmPackages(t)
 	case strings.Contains(first, "[[package]]") && (strings.HasPrefix(t, "#") || strings.HasPrefix(t, "version = ") || strings.HasPrefix(t, "[[package]]")):
 		kind = tomlLockKind(first, t)
-		packages = sectionPackages(t, false)
+		packages = tomlPackages(t)
 	case strings.Contains(first, "yarn lockfile v1") && strings.HasPrefix(t, "#"):
 		kind = "yarn.lock"
-		packages = sectionPackages(t, true)
+		packages = yarnPackages(t)
 	case strings.HasPrefix(t, "lockfileVersion:"):
 		kind = "pnpm-lock.yaml"
 		packages = pnpmPackages(t)
@@ -102,68 +104,65 @@ func npmPackages(s string) []string {
 }
 
 var selectorName = regexp.MustCompile(`^"?(@?[\w./-]+)@`)
-var lockField = regexp.MustCompile(`^(name|version) = "([^"]+)"$`)
-var virtualSource = regexp.MustCompile(`^source\s*=\s*\{\s*virtual\s*=`)
 
-// Scan generated Cargo, uv, Poetry and Yarn v1 sections. A partial section
-// cannot borrow a version from the following package.
-func sectionPackages(s string, yarn bool) []string {
+// Decode the entire document before summarizing it. A valid package prefix
+// followed by shell diagnostics or a truncated array is not a lockfile.
+func tomlPackages(s string) []string {
+	var lock struct {
+		Packages []struct {
+			Name    string `toml:"name"`
+			Version string `toml:"version"`
+			Source  any    `toml:"source"` // Cargo string or uv/Poetry table
+		} `toml:"package"`
+	}
+	if toml.Unmarshal([]byte(s), &lock) != nil {
+		return nil
+	}
+	var entries []string
+	for _, pkg := range lock.Packages {
+		if pkg.Name == "" {
+			return nil
+		}
+		if pkg.Version == "" {
+			source, _ := pkg.Source.(map[string]any)
+			if _, virtual := source["virtual"].(string); virtual {
+				continue
+			}
+			return nil
+		}
+		entries = append(entries, pkg.Name+"@"+pkg.Version)
+	}
+	return entries
+}
+
+func yarnPackages(s string) []string {
 	var entries []string
 	var name, version string
-	active, subtable, virtual := false, false, false
-	finish := func() bool {
-		if !active {
-			return true
-		}
-		if version == "" && virtual && name != "" {
-			name, version, virtual = "", "", false
-			return true
-		}
-		if name == "" || version == "" {
-			return false
-		}
-		entries = append(entries, name+"@"+version)
-		name, version, virtual = "", "", false
-		return true
-	}
 	for raw := range strings.SplitSeq(s, "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if yarn {
-			if !strings.HasPrefix(raw, " ") {
-				m := selectorName.FindStringSubmatch(line)
-				if m == nil || !strings.HasSuffix(line, ":") || !finish() {
-					return nil
-				}
-				name, active = m[1], true
-			} else if strings.HasPrefix(raw, "  version \"") && strings.HasSuffix(line, "\"") {
-				version = strings.TrimSuffix(strings.TrimPrefix(line, "version \""), "\"")
-			}
-		} else if line == "[[package]]" {
-			if !finish() {
+		if !strings.HasPrefix(raw, " ") {
+			m := selectorName.FindStringSubmatch(line)
+			if m == nil || !strings.HasSuffix(line, ":") {
 				return nil
 			}
-			active, subtable = true, false
-		} else if strings.HasPrefix(line, "[") {
-			subtable = true
-		} else if active && !subtable {
-			if m := lockField.FindStringSubmatch(line); m != nil {
-				if m[1] == "name" {
-					name = m[2]
-				} else {
-					version = m[2]
+			if name != "" {
+				if version == "" {
+					return nil
 				}
-			} else if virtualSource.MatchString(line) {
-				virtual = true
+				entries = append(entries, name+"@"+version)
 			}
+			name, version = m[1], ""
+		} else if strings.HasPrefix(raw, `  version "`) && strings.HasSuffix(line, `"`) {
+			version = strings.TrimSuffix(strings.TrimPrefix(line, `version "`), `"`)
 		}
 	}
-	if !finish() {
+	if name == "" || version == "" {
 		return nil
 	}
-	return entries
+	return append(entries, name+"@"+version)
 }
 
 var goSumLine = regexp.MustCompile(`^([A-Za-z0-9._~!/+-]+[./][A-Za-z0-9._~!/+-]+) (v[^\s/]+)(?:/go\.mod)? h1:[A-Za-z0-9+/]{43}=$`)
