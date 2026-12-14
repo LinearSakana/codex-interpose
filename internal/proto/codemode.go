@@ -453,6 +453,22 @@ func ExtractExecuteEventOutcome(data []byte) ([]byte, bool, bool) {
 	return nil, false, false
 }
 
+// IsMissingCell distinguishes the two WaitResponse branches even when the
+// nested outcome has the same state and text in both.
+func IsMissingCell(data []byte) bool {
+	for len(data) > 0 {
+		n, typ, k := protowire.ConsumeField(data)
+		if k < 0 {
+			return false
+		}
+		if typ == protowire.BytesType && (n == 1 || n == 2) {
+			return n == 2
+		}
+		data = data[k:]
+	}
+	return false
+}
+
 // ExtractWaitResponseOutcome returns (outcomeBytes, ok) for live_cell (1) or missing_cell (2).
 func ExtractWaitResponseOutcome(data []byte) ([]byte, bool) {
 	b := data
@@ -606,6 +622,24 @@ func decodeContentItem(data []byte) ContentItem {
 
 func encodeContentItem(item ContentItem) []byte {
 	if item.Kind == "text" {
+		// Preserve extension fields at both levels, including for text
+		// siblings of a changed block. An empty proto3 string can be absent.
+		if len(item.Raw) > 0 {
+			ci, ok := replaceBytesField(item.Raw, 1, func(tc []byte) ([]byte, bool) {
+				if extractStringField(tc, 1) == item.Text {
+					return tc, false
+				}
+				if next, replaced := RewriteStringField(tc, 1, item.Text); replaced {
+					return next, true
+				}
+				next := protowire.AppendTag(append([]byte(nil), tc...), 1, protowire.BytesType)
+				return protowire.AppendString(next, item.Text), true
+			})
+			if ok {
+				return ci
+			}
+			return item.Raw
+		}
 		var tc []byte
 		tc = protowire.AppendTag(tc, 1, protowire.BytesType)
 		tc = protowire.AppendString(tc, item.Text)

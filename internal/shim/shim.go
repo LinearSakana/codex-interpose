@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"codex-interpose/internal/config"
+	"codex-interpose/internal/filter"
 	"codex-interpose/internal/hook"
 	"codex-interpose/internal/winproc"
 )
@@ -39,7 +40,12 @@ func Run(cfg *config.Config, args []string) int {
 				ic = chain
 			}
 
+			engine := filter.Open(cfg.Rules, config.CachePath(cfg.CacheDir, cfg.TraceLogPath))
+			if w := engine.Warning(); w != "" {
+				logShim(cfg.ShimLogPath, "rules unavailable (passing through): %s", w)
+			}
 			p, err := hook.Start(hook.Options{
+				Filter:       engine,
 				HostBin:      cfg.RealHost,
 				ListenAddr:   "127.0.0.1:0",
 				TraceLogPath: cfg.TraceLogPath,

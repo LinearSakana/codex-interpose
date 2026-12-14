@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"codex-interpose/internal/config"
+	"codex-interpose/internal/filter"
 	"codex-interpose/internal/hook"
 	"codex-interpose/internal/tape"
 	"codex-interpose/internal/winproc"
@@ -222,6 +223,8 @@ func cmdReplay(args []string) int {
 	fs := flag.NewFlagSet("interpose-replay", flag.ExitOnError)
 	tapePath := fs.String("tape", "", "path to recorded .tape.jsonl file")
 	traceLog := fs.String("trace-log", "", "optional JSONL trace log path for visual workbench")
+	rules := fs.String("rules", "builtin", "policy JSON, builtin or off")
+	cache := fs.String("cache-dir", "", "opt-in route cache (default <trace-log or tape>.cache)")
 	includeRaw := fs.Bool("raw", false, "include raw_b64 in trace log")
 	mutateSuffix := fs.String("mutate-suffix", "", "optional SuffixInterceptor text to smoke-test mutations")
 	asJSON := fs.Bool("json", false, "print summary as JSON")
@@ -231,6 +234,11 @@ func cmdReplay(args []string) int {
 	if *tapePath == "" {
 		fmt.Fprintln(os.Stderr, "interpose-replay: --tape is required")
 		return 2
+	}
+	engine := filter.Open(*rules, config.CachePath(*cache, emptyOr(*traceLog, *tapePath)))
+	if w := engine.Warning(); w != "" {
+		fmt.Fprintln(os.Stderr, w)
+		return 1
 	}
 	tp, err := tape.Load(*tapePath)
 	if err != nil {
@@ -250,6 +258,7 @@ func cmdReplay(args []string) int {
 		ic = hook.SuffixInterceptor{Suffix: *mutateSuffix}
 	}
 	p, err := hook.Start(hook.Options{
+		Filter:       engine,
 		UpstreamURL:  mh.URL(),
 		ListenAddr:   "127.0.0.1:0",
 		TraceLogPath: *traceLog,
@@ -279,13 +288,13 @@ func cmdReplay(args []string) int {
 	}
 
 	summary := struct {
-		Tape                   string `json:"tape"`
-		StreamsSent            int    `json:"streams_sent"`
-		CoreToHostFrames       int    `json:"core_to_host_frames"`
-		CoreToHostChanged      int    `json:"core_to_host_changed"`
-		HostToCoreFrames       int    `json:"host_to_core_frames"`
-		HostToCoreChanged      int    `json:"host_to_core_changed"`
-		TraceLog               string `json:"trace_log,omitempty"`
+		Tape              string `json:"tape"`
+		StreamsSent       int    `json:"streams_sent"`
+		CoreToHostFrames  int    `json:"core_to_host_frames"`
+		CoreToHostChanged int    `json:"core_to_host_changed"`
+		HostToCoreFrames  int    `json:"host_to_core_frames"`
+		HostToCoreChanged int    `json:"host_to_core_changed"`
+		TraceLog          string `json:"trace_log,omitempty"`
 	}{
 		Tape:              *tapePath,
 		StreamsSent:       coreRep.StreamsSent,

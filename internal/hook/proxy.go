@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,7 @@ import (
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 
+	"codex-interpose/internal/filter"
 	"codex-interpose/internal/proto"
 	"codex-interpose/internal/tape"
 	"codex-interpose/internal/winproc"
@@ -29,15 +31,22 @@ import (
 
 // TraceEvent is emitted as one JSONL line per gRPC message frame between Core and Code Mode Host.
 type TraceEvent struct {
-	Time       string `json:"time"`
-	Seq        int64  `json:"seq"`
-	PID        int    `json:"pid"`
-	RPC        string `json:"rpc"`
-	Direction  string `json:"direction"` // "core->host" or "host->core"
-	Size       int    `json:"size"`
-	Mutated    bool   `json:"mutated,omitempty"`
-	Decoded    any    `json:"decoded,omitempty"`
-	RawBase64  string `json:"raw_b64,omitempty"`
+	Time       string         `json:"time"`
+	Seq        int64          `json:"seq"`
+	PID        int            `json:"pid"`
+	RPC        string         `json:"rpc"`
+	Direction  string         `json:"direction"` // "core->host" or "host->core"
+	Size       int            `json:"size"`
+	Mutated    bool           `json:"mutated,omitempty"`
+	Decoded    any            `json:"decoded,omitempty"`
+	RawBase64  string         `json:"raw_b64,omitempty"`
+	Stream     int64          `json:"stream_id,omitempty"`
+	Session    string         `json:"session_id,omitempty"`
+	Execution  string         `json:"execution_id,omitempty"`
+	Cell       string         `json:"cell_id,omitempty"`
+	Invocation string         `json:"invocation_id,omitempty"`
+	Tools      []string       `json:"tools,omitempty"`
+	Hook       *filter.Report `json:"hook,omitempty"`
 }
 
 type Options struct {
@@ -48,6 +57,7 @@ type Options struct {
 	TapePath     string // optional: record lossless Host<->Core trajectory tape (.tape.jsonl)
 	IncludeRaw   bool
 	Interceptor  Interceptor
+	Filter       *filter.Engine
 	Job          *winproc.Job
 }
 
@@ -61,9 +71,12 @@ type Proxy struct {
 	zstdDec     *zstd.Decoder
 	recorder    *tape.Recorder
 
-	logMu   sync.Mutex
-	logFile *os.File
-	seq     atomic.Int64
+	logMu     sync.Mutex
+	logFile   *os.File
+	seq       atomic.Int64
+	streams   atomic.Int64
+	corr      correlation
+	closeOnce sync.Once
 }
 
 // Start launches the real codex-code-mode-host.exe over loopback gRPC and starts
@@ -76,7 +89,7 @@ func Start(opts Options) (*Proxy, error) {
 	p := &Proxy{opts: opts}
 
 	if opts.TraceLogPath != "" {
-		f, err := os.OpenFile(opts.TraceLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		f, err := os.OpenFile(opts.TraceLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			return nil, fmt.Errorf("open trace log %s: %w", opts.TraceLogPath, err)
 		}
@@ -164,6 +177,10 @@ func (p *Proxy) URL() string         { return p.proxyURL }
 func (p *Proxy) UpstreamURL() string { return p.upstreamURL }
 
 func (p *Proxy) Close() {
+	p.closeOnce.Do(p.shutdown)
+}
+
+func (p *Proxy) shutdown() {
 	if p.server != nil {
 		_ = p.server.Close()
 	}
@@ -175,33 +192,34 @@ func (p *Proxy) Close() {
 	}
 	if p.recorder != nil {
 		_ = p.recorder.Close()
-		p.recorder = nil
 	}
 	if p.logFile != nil {
 		p.logMu.Lock()
 		_ = p.logFile.Close()
-		p.logFile = nil
 		p.logMu.Unlock()
 	}
 }
 
 func (p *Proxy) emitTrace(ev TraceEvent) {
-	if p.logFile == nil {
-		return
-	}
+	p.logMu.Lock()
+	defer p.logMu.Unlock()
 	ev.Time = time.Now().Format(time.RFC3339Nano)
 	ev.Seq = p.seq.Add(1)
 	ev.PID = os.Getpid()
+	if ev.Hook != nil && ev.Hook.Cache != "" {
+		dir := p.opts.Filter.SessionDir(ev.Session)
+		if err := indexCached(dir, ev); err != nil {
+			ev.Hook.Warning = strings.TrimSpace(ev.Hook.Warning + " cache index: " + err.Error())
+		}
+	}
+	if p.logFile == nil {
+		return
+	}
 	b, err := json.Marshal(ev)
 	if err != nil {
 		return
 	}
-	p.logMu.Lock()
-	if p.logFile != nil {
-		_, _ = p.logFile.Write(b)
-		_, _ = p.logFile.Write([]byte("\n"))
-	}
-	p.logMu.Unlock()
+	_, _ = p.logFile.Write(append(b, '\n'))
 }
 
 func (p *Proxy) newHandler(client *http.Client) http.Handler {
@@ -213,12 +231,15 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 
 		rpcName := shortRPCName(r.URL.Path)
 		reqEncoding := r.Header.Get("Grpc-Encoding")
-		var streamID int64
+		streamID := p.streams.Add(1)
+		var binding atomic.Pointer[filter.Meta]
+		known := r.URL.Path == "/codex.code_mode.v1.CodeModeHost/"+rpcName
 		if p.recorder != nil {
 			streamID = p.recorder.NextStreamID()
 			p.recorder.RecordOpen(streamID, r.URL.Path)
 		}
 		pr, pw := io.Pipe()
+		defer pr.Close()
 
 		// Stream request frames Core -> Host
 		go func() {
@@ -245,7 +266,22 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 				}
 
 				mutated := false
-				if p.opts.Interceptor != nil && rpcName == "CompleteToolCall" {
+				m := filter.Meta{RPC: rpcName}
+				var report *filter.Report
+				if known && !workComp {
+					m = p.corr.request(rpcName, workPayload)
+					binding.Store(&m)
+					if p.opts.Filter != nil && m.Stage == "raw" {
+						raw := proto.DecodeCompleteToolCallRequest(workPayload)
+						value := raw.OutputJSON
+						if !raw.Succeeded {
+							value = raw.FailedMsg
+						}
+						_, dec := p.opts.Filter.Process(m, []string{value})
+						report = &dec
+					}
+				}
+				if known && !workComp && p.opts.Interceptor != nil && rpcName == "CompleteToolCall" {
 					info := proto.DecodeCompleteToolCallRequest(workPayload)
 					if info.Succeeded {
 						if next, ok := proto.MutateCompleteToolCallOutput(workPayload, func(outJSON []byte) ([]byte, bool) {
@@ -258,7 +294,7 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 					}
 				}
 
-				p.recordFrame(rpcName, "core->host", workPayload, mutated)
+				p.recordFrame(streamID, m, "core->host", workPayload, mutated, report)
 				if err := writeGRPCFrame(pw, workComp, workPayload); err != nil {
 					return
 				}
@@ -271,6 +307,9 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 			return
 		}
 		for k, vals := range r.Header {
+			if strings.EqualFold(k, "Content-Length") {
+				continue
+			}
 			// Omit Grpc-Accept-Encoding on loopback so upstream sends uncompressed frames.
 			// Also omit Grpc-Encoding if we decompressed zstd on the request side.
 			if strings.EqualFold(k, "Grpc-Accept-Encoding") {
@@ -293,6 +332,9 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 
 		respEncoding := resp.Header.Get("Grpc-Encoding")
 		for k, vals := range resp.Header {
+			if strings.EqualFold(k, "Content-Length") {
+				continue
+			}
 			if strings.EqualFold(k, "Grpc-Encoding") && respEncoding == "zstd" {
 				continue
 			}
@@ -307,6 +349,12 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 		}
 
 		// Stream response frames Host -> Core
+		var opened string
+		defer func() {
+			if opened != "" {
+				p.corr.drop(opened)
+			}
+		}()
 		for {
 			comp, payload, err := readGRPCFrame(resp.Body)
 			if err == io.EOF {
@@ -328,34 +376,28 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 			}
 
 			mutated := false
-			if p.opts.Interceptor != nil {
-				switch rpcName {
-				case "Execute":
-					if ob, isOutcome, _ := proto.ExtractExecuteEventOutcome(workPayload); isOutcome {
-						info := proto.DecodeExecutionOutcome(ob)
-						if next, ok := proto.MutateExecuteEventOutcome(workPayload, func(items []proto.ContentItem) ([]proto.ContentItem, bool) {
-							return p.opts.Interceptor.OnExecutionOutcome(r.Context(), rpcName, info, items)
-						}); ok {
-							workPayload = next
-							workComp = false
-							mutated = true
-						}
-					}
-				case "Wait", "Terminate":
-					if ob, ok := proto.ExtractWaitResponseOutcome(workPayload); ok {
-						info := proto.DecodeExecutionOutcome(ob)
-						if next, ok := proto.MutateWaitResponseOutcome(workPayload, func(items []proto.ContentItem) ([]proto.ContentItem, bool) {
-							return p.opts.Interceptor.OnExecutionOutcome(r.Context(), rpcName, info, items)
-						}); ok {
-							workPayload = next
-							workComp = false
-							mutated = true
-						}
-					}
+			m := filter.Meta{RPC: rpcName}
+			var report *filter.Report
+			if known && !workComp {
+				if req := binding.Load(); req != nil {
+					m = *req
+				}
+				if rpcName == "OpenSession" {
+					m.Session = opened
+				}
+				m = p.corr.response(m, workPayload)
+				if rpcName == "OpenSession" {
+					opened = m.Session
+				}
+				if rpcName == "CloseSession" {
+					p.corr.drop(m.Session)
+				}
+				if m.Stage == "outcome" && (p.opts.Filter != nil || p.opts.Interceptor != nil) {
+					workPayload, mutated, report = p.outcome(r.Context(), m, workPayload)
 				}
 			}
 
-			p.recordFrame(rpcName, "host->core", workPayload, mutated)
+			p.recordFrame(streamID, m, "host->core", workPayload, mutated, report)
 			if err := writeGRPCFrame(w, workComp, workPayload); err != nil {
 				break
 			}
@@ -376,16 +418,75 @@ func (p *Proxy) newHandler(client *http.Client) http.Handler {
 	})
 }
 
-func (p *Proxy) recordFrame(rpcName, direction string, payload []byte, mutated bool) {
-	ev := TraceEvent{
-		RPC:       rpcName,
-		Direction: direction,
-		Size:      len(payload),
-		Mutated:   mutated,
-		Decoded:   decodeForTrace(rpcName, direction, payload),
+func (p *Proxy) outcome(ctx context.Context, m filter.Meta, b []byte) ([]byte, bool, *filter.Report) {
+	mutate := proto.MutateWaitResponseOutcome
+	if m.RPC == "Execute" {
+		mutate = proto.MutateExecuteEventOutcome
 	}
+	var report *filter.Report
+	next, changed := mutate(b, func(items []proto.ContentItem) ([]proto.ContentItem, bool) {
+		modified := false
+		if p.opts.Filter != nil {
+			var texts []string
+			for _, it := range items {
+				if it.Kind == "text" {
+					texts = append(texts, it.Text)
+				}
+			}
+			values, d := p.opts.Filter.Process(m, texts)
+			report = &d
+			if !slices.Equal(texts, values) {
+				for i, j := 0, 0; i < len(items); i++ {
+					if items[i].Kind == "text" {
+						items[i].Text = values[j]
+						j++
+					}
+				}
+				modified = true
+			}
+		}
+		if ic := p.opts.Interceptor; ic != nil {
+			var ob []byte
+			if m.RPC == "Execute" {
+				ob, _, _ = proto.ExtractExecuteEventOutcome(b)
+			} else {
+				ob, _ = proto.ExtractWaitResponseOutcome(b)
+			}
+			if out, ok := ic.OnExecutionOutcome(ctx, m.RPC, proto.DecodeExecutionOutcome(ob), items); ok {
+				return out, true
+			}
+		}
+		return items, modified
+	})
+	return next, changed, report
+}
+
+func (p *Proxy) recordFrame(streamID int64, m filter.Meta, direction string, payload []byte, mutated bool, report *filter.Report) {
+	if p.logFile == nil && (report == nil || report.Cache == "") {
+		return
+	}
+	ev := TraceEvent{
+		RPC:        m.RPC,
+		Stream:     streamID,
+		Session:    m.Session,
+		Execution:  m.Execution,
+		Cell:       m.Cell,
+		Invocation: m.Invocation,
+		Tools:      m.Tools,
+		Hook:       report,
+		Direction:  direction,
+		Size:       len(payload),
+		Mutated:    mutated,
+	}
+	if p.logFile == nil {
+		p.emitTrace(ev)
+		return
+	}
+	ev.Decoded = decodeForTrace(m.RPC, direction, payload)
 	if p.opts.IncludeRaw {
 		ev.RawBase64 = base64.StdEncoding.EncodeToString(payload)
+	} else if p.opts.Filter != nil {
+		ev.Decoded = tracePreview(ev.Decoded)
 	}
 	p.emitTrace(ev)
 }

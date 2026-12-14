@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"codex-interpose/internal/config"
+	"codex-interpose/internal/filter"
 	"codex-interpose/internal/hook"
 	"codex-interpose/internal/shim"
 	"codex-interpose/internal/winproc"
@@ -28,6 +29,8 @@ func main() {
 		switch os.Args[1] {
 		case "interpose-status":
 			os.Exit(cmdStatus())
+		case "interpose-rules":
+			os.Exit(cmdRules(os.Args[2:]))
 		case "interpose-host":
 			os.Exit(cmdHost(os.Args[2:]))
 		case "interpose-observe":
@@ -45,7 +48,7 @@ func main() {
 		case "interpose-uninstall":
 			os.Exit(cmdUninstall())
 		default:
-			fmt.Fprintf(os.Stderr, "Unknown interpose command: %s\nAvailable: interpose-status, interpose-host, interpose-observe, interpose-record, interpose-mock-host, interpose-mock-core, interpose-replay, interpose-install, interpose-uninstall\n", os.Args[1])
+			fmt.Fprintf(os.Stderr, "Unknown interpose command: %s\nAvailable: interpose-status, interpose-rules, interpose-host, interpose-observe, interpose-record, interpose-mock-host, interpose-mock-core, interpose-replay, interpose-install, interpose-uninstall\n", os.Args[1])
 			os.Exit(2)
 		}
 	}
@@ -71,8 +74,51 @@ func cmdStatus() int {
 	fmt.Printf("Real CLI       : %s\n", cfg.RealCLI)
 	fmt.Printf("Real Host      : %s\n", cfg.RealHost)
 	fmt.Printf("Trace Log      : %s\n", cfg.TraceLogPath)
+	fmt.Printf("Filter rules   : %s\n", cfg.Rules)
+	fmt.Printf("Cache dir      : %s\n", config.CachePath(cfg.CacheDir, cfg.TraceLogPath))
 	fmt.Printf("Shim Log       : %s\n", cfg.ShimLogPath)
 	fmt.Printf("Disabled       : %v\n", cfg.Disabled)
+	return 0
+}
+
+func cmdRules(args []string) int {
+	fs := flag.NewFlagSet("interpose-rules", flag.ExitOnError)
+	initPath := fs.String("init", "", "write embedded rules to a new JSON file")
+	check := fs.String("check", "", "validate rules and sibling strategy files")
+	_ = fs.Parse(args)
+	if *initPath != "" {
+		if err := os.MkdirAll(filepath.Dir(*initPath), 0700); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		f, err := os.OpenFile(*initPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		_, err = f.Write(filter.Defaults)
+		closeErr := f.Close()
+		if err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if *check == "" {
+			*check = *initPath
+		}
+	}
+	if *check != "" {
+		engine := filter.Open(*check, "")
+		if w := engine.Warning(); w != "" {
+			fmt.Fprintln(os.Stderr, w)
+			return 1
+		}
+		fmt.Println("OK", *check)
+	} else {
+		fmt.Print(string(filter.Defaults))
+	}
 	return 0
 }
 
@@ -86,6 +132,8 @@ func cmdHost(args []string) int {
 	listen := fs.String("listen", "127.0.0.1:0", "gRPC proxy listen address")
 	upstream := fs.String("upstream", "", "optional upstream Host/MockHost URL (skips spawning codex-code-mode-host.exe)")
 	traceLog := fs.String("trace-log", cfg.TraceLogPath, "JSONL trace log path")
+	rules := fs.String("rules", cfg.Rules, "policy JSON, builtin or off")
+	cache := fs.String("cache-dir", cfg.CacheDir, "opt-in route cache (default <trace-log>.cache)")
 	recordTape := fs.String("record", cfg.TapeLogPath, "optional lossless .tape.jsonl recording path")
 	includeRaw := fs.Bool("raw", false, "include raw base64 protobuf payload in JSONL")
 	mutateSuffix := fs.String("mutate-suffix", cfg.MutateSuffix, "optional suffix to append to ExecutionOutcome TextContent")
@@ -101,7 +149,13 @@ func cmdHost(args []string) int {
 		ic = hook.SuffixInterceptor{Suffix: *mutateSuffix}
 	}
 
+	engine := filter.Open(*rules, config.CachePath(*cache, *traceLog))
+	if w := engine.Warning(); w != "" {
+		fmt.Fprintln(os.Stderr, w)
+		return 1
+	}
 	p, err := hook.Start(hook.Options{
+		Filter:       engine,
 		HostBin:      cfg.RealHost,
 		UpstreamURL:  *upstream,
 		ListenAddr:   *listen,
@@ -193,6 +247,9 @@ func printPrettyEvent(line string) {
 	mut := ""
 	if ev.Mutated {
 		mut = " [MUTATED]"
+	}
+	if d := ev.Hook; d != nil {
+		mut += fmt.Sprintf(" [%s %d→%d B %s]", d.Route, d.Before, d.After, d.Cache)
 	}
 	ts := ev.Time
 	if len(ts) >= 19 {

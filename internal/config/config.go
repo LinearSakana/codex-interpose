@@ -18,6 +18,8 @@ const (
 	EnvShimLog      = "CODEX_INTERPOSE_SHIM_LOG"
 	EnvDisabled     = "CODEX_INTERPOSE_DISABLE"
 	EnvMutateSuffix = "CODEX_INTERPOSE_MUTATE_SUFFIX"
+	EnvRules        = "CODEX_INTERPOSE_RULES"
+	EnvCacheDir     = "CODEX_INTERPOSE_CACHE_DIR"
 )
 
 // Config holds runtime paths and options resolved from environment variables
@@ -30,6 +32,8 @@ type Config struct {
 	ShimLogPath  string
 	Disabled     bool
 	MutateSuffix string
+	Rules        string
+	CacheDir     string
 }
 
 // DefaultDataDir returns %LOCALAPPDATA%\codex-interpose.
@@ -55,6 +59,8 @@ func Load() (*Config, error) {
 		ShimLogPath:  strings.TrimSpace(os.Getenv(EnvShimLog)),
 		Disabled:     os.Getenv(EnvDisabled) == "1" || strings.EqualFold(os.Getenv(EnvDisabled), "true"),
 		MutateSuffix: os.Getenv(EnvMutateSuffix),
+		Rules:        strings.TrimSpace(os.Getenv(EnvRules)),
+		CacheDir:     strings.TrimSpace(os.Getenv(EnvCacheDir)),
 	}
 
 	if cfg.TraceLogPath == "" {
@@ -62,6 +68,12 @@ func Load() (*Config, error) {
 	}
 	if cfg.ShimLogPath == "" {
 		cfg.ShimLogPath = filepath.Join(dataDir, "shim.log")
+	}
+	if cfg.Rules == "" {
+		cfg.Rules = filepath.Join(dataDir, "rules.json")
+		if _, err := os.Stat(cfg.Rules); os.IsNotExist(err) {
+			cfg.Rules = "builtin"
+		}
 	}
 
 	if cfg.RealCLI == "" || cfg.RealHost == "" {
@@ -85,6 +97,16 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func CachePath(dir, trace string) string {
+	if dir == "" {
+		dir = trace + ".cache"
+	}
+	if p, err := filepath.Abs(dir); err == nil {
+		return p
+	}
+	return dir
 }
 
 // DiscoverWindowsAppResources finds the latest installed OpenAI.Codex MSIX package's
