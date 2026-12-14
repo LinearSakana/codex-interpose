@@ -96,16 +96,21 @@ func TestSpecialistFallback(t *testing.T) {
 	if r.Route != "shell" || got[0] != raw || len(r.Cache) != 0 {
 		t.Fatal(r)
 	}
-	// Shared saves more than the cache hint, but the three test results
-	// alone do not. The ordinary shell chain gives the smaller output.
+	// Directory grouping saves more than the cache hint, but the three test results
+	// alone do not. Keep the file grouping even when the test preview loses.
 	m.Source = "go test ./..."
 	raw = strings.Repeat("ok\tpkg\t(cached)\n", 3)
 	for i := range 50 {
 		raw += fmt.Sprintf("path/to/a/very/long/common/directory/file-%d\n", i)
 	}
 	got, r = e.Process(m, []string{raw})
-	if r.Route != "shell" || !strings.Contains(got[0], "...") || len(r.Cache) != 0 {
+	if r.Route != "file-list" || !strings.Contains(got[0], "[x3]") || len(r.Cache) != 0 {
 		t.Fatal(r)
+	}
+	for i := range 50 {
+		if !strings.Contains(got[0], fmt.Sprintf("  file-%d\n", i)) {
+			t.Fatal(got)
+		}
 	}
 	if files, err := os.ReadDir(root); err != nil || len(files) > 0 {
 		t.Fatal(files, err)
@@ -124,11 +129,17 @@ func TestSpecialistFallback(t *testing.T) {
 func TestSharedAfterSpecialists(t *testing.T) {
 	e := Open("builtin", t.TempDir())
 	m := Meta{Session: "a", Stage: "outcome", RPC: "Wait", Source: "cargo test", Tools: []string{"write_stdin"}}
-	raw := strings.Repeat("test project::case ... ok\n", 70) + strings.Repeat("   Compiling dep v1.2.3\n", 30)
+	raw := ""
+	for i := range 70 {
+		raw += fmt.Sprintf("test project::case%d ... ok\n", i)
+	}
+	for i := range 30 {
+		raw += fmt.Sprintf("   Compiling dep%d v1.2.3\n", i)
+	}
 	hash := strings.Repeat("abcd1234", 8)
 	raw += hash + "\n" + hash + "\n"
 	for i := range 10 {
-		raw += fmt.Sprintf("directory/very-long-common-directory/path-%d.txt\n", i)
+		raw += fmt.Sprintf("item %d: very long common text that can be shared\n", i)
 	}
 	got, r := e.Process(m, []string{raw})
 	var changed []string
@@ -137,7 +148,7 @@ func TestSharedAfterSpecialists(t *testing.T) {
 			changed = append(changed, step.Name)
 		}
 	}
-	if !slices.Equal(changed, []string{"test_summary", "build_noise", "shared"}) || !strings.Contains(got[0], hash) || !strings.Contains(got[0], "[70 tests passed]") {
+	if !slices.Equal(changed, []string{"test_summary", "build_noise", "hash", "shared"}) || !strings.Contains(got[0], hash) || !strings.Contains(got[0], "[70 tests passed]") {
 		t.Fatal(r)
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func init() { registerCached("toon", each(toon)) }
+func init() { register("toon", NeverWorse(each(toon))) }
 
 var tableKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
 

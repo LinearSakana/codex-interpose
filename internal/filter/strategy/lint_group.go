@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func init() { registerCached("lint_group", plain(lintGroup)) }
+func init() { register("lint_group", NeverWorse(plain(lintGroup))) }
 
 // Combine adjacent identical diagnostics only. The complete message
 // (including rule ID and severity) must agree, even across files.

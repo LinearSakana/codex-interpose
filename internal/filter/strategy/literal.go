@@ -9,7 +9,11 @@ import (
 // Only presentation filters use this guard. A byte budget can still shorten
 // a long file read with an explicit marker and a reference to the original.
 var sourceHeader = regexp.MustCompile(`(?i)^(?:package\s+[\w.]+;?\s*$|#![^\n]+|<!doctype\s+html|<\?xml|<\?php|syntax\s*=\s*"proto[23]")`)
-var sourceLine = regexp.MustCompile(`(?m)^[ \t]*(?:(?:func|def|class|import|export|from|const|let|var|type|function|return)\s+[^\r\n]+|#include[ \t]+[<"][^\r\n]+|[}\]];?[ \t]*\r?$)`)
+
+const codePattern = `(?:func|def|class|import|export|from|const|let|var|type|function|return)\s+[^\r\n]+|#include[ \t]+[<"][^\r\n]+`
+
+var codeKeyword = regexp.MustCompile(`(?m)^[ \t]*(?:` + codePattern + `)`)
+var sourceLine = regexp.MustCompile(`(?m)^[ \t]*(?:` + codePattern + `|[}\]];?[ \t]*\r?$)`)
 
 func literalKind(s string) string {
 	text := strings.TrimSpace(s)

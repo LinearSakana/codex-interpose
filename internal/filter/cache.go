@@ -59,7 +59,7 @@ func (p *plan) fallback(in []string) {
 		part.Content, part.JSON = string(data), true
 	}
 	p.add("", []strategy.Part{part}, func(paths []string) string {
-		return "[interpose · 原文 " + paths[0] + " · 仅在必要时按字节切片读取，每次最多 4096 B，勿整份载入]"
+		return "[interpose · 原文 " + paths[0] + " · 按需分片≤4096 B]"
 	})
 }
 

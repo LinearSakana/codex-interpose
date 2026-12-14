@@ -111,7 +111,6 @@
       "name": "lint",
       "when": { "source": "(?m)^\\s*//\\s*interpose:lint\\s*$" },
       "action": "filter",
-      "cache_on_change": true,
       "filters": ["envelope", "ansi", "lint_group"]
     },
     {
@@ -122,112 +121,8 @@
       "filters": ["envelope", "diff_context"]
     },
     {
-      "name": "catalog",
-      "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
-      "action": "filter",
-      "cache_on_change": true,
-      "require_change": ["catalog"],
-      "filters": ["catalog"]
-    },
-    {
-      "name": "file-list",
-      "when": { "source": "\\b(?:rg\\s+--files\\b|git\\s+ls-files\\b|fd\\s+|find\\s+\\S+\\s+-name\\b)" },
-      "action": "filter",
-      "require_change": ["file_group"],
-      "filters": ["envelope", "file_group"]
-    },
-    {
-      "name": "search",
-      "when": { "source": "\\b(?:rg|grep)(?:\\.exe)?\\s", "text": ":[1-9][0-9]*:" },
-      "action": "filter",
-      "require_change": ["grep_group"],
-      "filters": ["envelope", "grep_group"]
-    },
-    {
-      "name": "lock-read",
-      "when": { "source": "(?i)\\b(?:package-lock\\.json|Cargo\\.lock|pnpm-lock\\.yaml|yarn\\.lock)\\b", "min_bytes": 1024, "text": "lockfileVersion|\\[\\[package\\]\\]|yarn lockfile v1" },
-      "action": "filter",
-      "cache_on_change": true,
-      "require_change": ["lockfile"],
-      "filters": ["envelope", "lockfile"]
-    },
-    {
-      "name": "web-fetch",
-      "when": { "tools": ["web_fetch", "WebFetch", "*.web_fetch", "mcp__*__web_fetch"], "min_bytes": 512 },
-      "action": "filter",
-      "cache_on_change": true,
-      "require_change": ["web_md", "md_slim"],
-      "filters": ["envelope", "web_md", "md_slim"]
-    },
-    {
-      "name": "test-runs",
-      "when": { "source": "\\b(?:go\\s+test|cargo\\s+test|pytest|python\\s+-m\\s+(?:unittest|pytest))\\b", "min_bytes": 1024, "text": "--- PASS:|test .+ \\.\\.\\. ok| PASSED|ok(?:\\\\t|\\s)+\\S+" },
-      "action": "filter",
-      "cache_on_change": true,
-      "require_change": ["test_summary"],
-      "filters": ["envelope", "ansi", "progress", "test_summary", "build_noise", "shared"]
-    },
-    {
-      "name": "build-runs",
-      "when": { "source": "\\b(?:cargo\\s+(?:build|check|test)|go\\s+(?:build|test|mod)|make|cmake|dotnet\\s+build|mvn|gradlew?)\\b", "min_bytes": 1024, "text": "Compiling |Checking |Downloading |go: downloading |Entering directory|Building (?:C|CXX) object|Restored " },
-      "action": "filter",
-      "cache_on_change": true,
-      "require_change": ["build_noise"],
-      "filters": ["envelope", "ansi", "progress", "build_noise", "shared"]
-    },
-    {
-      "name": "large",
-      "when": { "min_bytes": 24001 },
-      "action": "filter",
-      "cache_on_change": true,
-      "filters": ["envelope", "repeat", "ansi", "progress", "dedup", "mojibake", "inline_data", "base64_elide", "hash", "shared"]
-    },
-    {
-      "name": "inline-data",
-      "when": { "min_bytes": 1024, "text": "(?i)data:[a-z0-9.+/-]+;base64,[a-z0-9+/=]{1000}" },
-      "action": "filter",
-      "cache_on_change": true,
-      "require_change": ["inline_data"],
-      "filters": ["envelope", "ansi", "inline_data", "shared"]
-    },
-    {
-      "name": "blobs",
-      "when": { "min_bytes": 1024, "text": "(?:^|[\\s\"':=,])[A-Za-z0-9+/]{1000}" },
-      "action": "filter",
-      "cache_on_change": true,
-      "require_change": ["base64_elide"],
-      "filters": ["envelope", "ansi", "progress", "dedup", "mojibake", "base64_elide", "hash", "shared"]
-    },
-    {
-      "name": "short-summary",
-      "when": {
-        "stage": "outcome",
-        "tools": ["mcp__*summary", "*.update_running_summary"],
-        "failed": false,
-        "text": "Running summary updated\\."
-      },
-      "action": "filter",
-      "filters": ["envelope", "shorten_summary"]
-    },
-    {
-      "name": "redraws",
-      "when": { "tools": ["exec_command", "write_stdin"], "min_bytes": 512, "text": "\\r[^\\n]|\\\\r(?:[^\\\\]|\\\\[^n])" },
-      "action": "filter",
-      "cache_on_change": true,
-      "require_change": ["progress"],
-      "filters": ["envelope", "ansi", "progress", "dedup", "mojibake", "hash", "shared"]
-    },
-    {
-      "name": "shell",
-      "when": { "tools": ["exec_command", "write_stdin"] },
-      "action": "filter",
-      "filters": ["envelope", "ansi", "dedup", "mojibake", "hash", "shared"]
-    },
-    {
-      "name": "context",
-      "when": { "rpc": ["Execute", "Wait", "Terminate"] },
-      "action": "filter",
-      "filters": ["envelope", "ansi", "dedup", "mojibake", "hash", "shared"]
+      "name": "auto",
+      "action": "auto"
     }
   ]
 }

@@ -182,8 +182,11 @@ func parse(data []byte, files map[string][]byte) (*rules, error) {
 			if len(v.Filters) == 0 || v.When.Stage == "raw" {
 				return nil, fmt.Errorf("route %q needs filters on outcome", v.Name)
 			}
-		case "pass", "cache":
-			if len(v.Filters) != 0 || v.Cache || v.CacheOnChange {
+		case "auto", "pass", "cache":
+			if v.Action == "auto" && v.When.Stage == "raw" {
+				return nil, fmt.Errorf("route %q: auto requires outcome", v.Name)
+			}
+			if len(v.Filters) != 0 || v.Cache || v.CacheOnChange || len(v.RequireChange) > 0 {
 				return nil, fmt.Errorf("unexpected filters or cache flag for %q", v.Name)
 			}
 		default:
@@ -224,7 +227,7 @@ func (r *rules) matching(m Meta, blocks []string, n int) iter.Seq[route] {
 			}
 		}
 		for _, v := range r.Routes {
-			if m.Stage == "raw" && v.Action == "filter" {
+			if m.Stage == "raw" && (v.Action == "filter" || v.Action == "auto") {
 				continue
 			}
 			if v.When.match(m, blocks, n) && !yield(v) {

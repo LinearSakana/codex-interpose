@@ -9,7 +9,7 @@
 - **调用关联**：`SubscribeToToolCalls` 提供实际工具名（含可选 `namespace`），`CompleteToolCall` 通过同一会话内的 `invocation_id` 回查对应工具。一次执行可触发多个工具，`Wait` 与 `Terminate` 通过 `cell_id` 继承原执行的源码与工具集合。由于 `CellClosed` 可能早于最终返回到达，代理会等到非 yielded 结果才清理该次执行记录。
 - **双阶段职责**：
   - `raw`：进入 V8 JS 运行时之前的工具原始返回。过滤引擎在此阶段仅支持透传（`pass`）或显式缓存（`cache`），不修改 JSON 结构或进程状态，确保脚本逻辑不受影响。
-  - `outcome`：`Execute` / `Wait` / `Terminate` 返回给模型的文本块列表。路由按整次结果匹配，策略按声明顺序处理文本；图片、音频、未知内容项与额外 Protobuf 字段保持原样，`error_text` 不参与改写。
+  - `outcome`：`Execute` / `Wait` / `Terminate` 返回给模型的文本块列表。白名单、失败诊断和显式指令按整次结果匹配。自动模式逐块识别内容并在块内按段处理；图片、音频、未知内容项与额外 Protobuf 字段保持原样，`error_text` 不参与改写。
 - **能力边界**：仅处理 Host 实际送达的字节，Host 上游已经截断或丢弃的内容无法从 `outcome` 缓存恢复；不会重试命令、取消轮询、合并真实调用、跳过图像或改写 JS 代码。
 - **整次放行语义**：同一个 cell 内的 JS 可以自由重组多项工具结果，无法可靠地把每个输出块归属到单一来源，因此白名单只要命中任一关联工具，即放行整次结果。注意重建 Host 后，同一聊天可能获得新的 `session_id`。
 
@@ -52,8 +52,9 @@ go test ./...
 
 ### 路由动作与缓存约束
 
-每条路由的 `action` 支持三种动作：
+每条路由的 `action` 支持四种动作：
 
+- `auto` 在 outcome 上按块和子段组合内置策略，自行计算是否需要恢复提示，不接受 `filters`、`require_change` 或缓存标志。
 - `pass`：直接放行，不允许配置 `filters` 或缓存标志。
 - `cache`：将原文写入旁路缓存后原样放行，不允许配置 `filters` 或缓存标志。
 - `filter`：仅可用于 `outcome` 阶段，按 `filters` 数组顺序执行策略。支持两种互斥的缓存模式：
@@ -62,7 +63,7 @@ go test ./...
 
 可选字段 `require_change` 是 `filters` 中的策略名数组。非空时，至少一项指定策略须实际改写，并且最终输出与输入不同，才采用这条路由。若启用 `cache_on_change`，指定策略合计节省的字符数还须超过缓存提示长度，避免把 `envelope`、`shared` 在后续路由也能取得的收益算给专用策略。条件不满足时丢弃这次尝试的改动、缓存计划与步骤记录，从原文继续匹配后续路由。不能与 `cache: true` 同用。处理出错时仍透传原文，错误不会被后续路由掩盖。
 
-例如 `search` 根据源码和文本初选，只有 `grep_group` 确实生效才采用。若输出混入测试结果或上下文分隔符，单独解包不算命中，普通文本仍可由后续 `shell` 或 `large` 路由处理。此规则按整次结果判定，同一 cell 中有一个块分组成功，其他块就不会另选路由。
+自定义 `filter` 链仍按整次结果判定 `require_change`。默认 `auto` 在同一结果中可独立处理搜索命中、文件列表、差异和测试等内容。
 
 配置校验强制要求：
 
@@ -89,7 +90,7 @@ go test ./...
 | `// interpose:tests` | `ansi` → `test_summary` → `shared` | 改写时 |
 | `// interpose:build` | `ansi` → `progress` → `build_noise` → `shared` | 改写时 |
 | `// interpose:logs` | `ansi` → `log_group` → `dedup` → `shared` | 改写时 |
-| `// interpose:lint` | `ansi` → `lint_group` | 改写时 |
+| `// interpose:lint` | `ansi` → `lint_group` | 关 |
 | `// interpose:diff` | `diff_context` | 改写时 |
 
 显式选择 `json` 时，嵌入数据可能被省略，表格与原文缓存提示也会改变格式。需要可解析的 JSON 时使用 `minify`，需要字节级原文时使用 `pass`。
@@ -100,20 +101,15 @@ go test ./...
 | --- | --- | --- | --- |
 | `raw` | `stage == "raw"` | 透传，保留 JS 所需的完整工具返回 | 关 |
 | `diagnostics` | `failed == true` | 保留失败上下文，仅执行 `ansi` 与 `mojibake` | 关 |
-| `catalog` | `ALL_TOOLS` 直接导出且 `>= 4,096 B` | 核对目录结构后保留名称列表（`catalog`） | 改写时 |
-| `file-list` | 源码含 `rg --files`、`git ls-files`、`fd` 或 `find … -name` | 仅解包和 `file_group`，保留完整文件名 | 关 |
-| `search` | 源码含 rg / grep 命令且文本含行号 | 解包后仅 `grep_group`，避免通用策略改写命中内容 | 关 |
-| `lock-read` | 源码含对应锁文件名且正文有格式标志，至少 1024 B | 解包后按格式提取 `lockfile` | 改写时 |
-| `web-fetch` | WebFetch / web_fetch，至少 512 B | 解包后 `web_md`、`md_slim` | 改写时 |
-| `test-runs` | 常见 Go、Rust、Python 测试命令且含成功行，至少 1024 B | `ansi`、`progress`、`test_summary`、`build_noise`、`shared` | 改写时 |
-| `build-runs` | 构建命令且含可识别的构建过程，至少 1024 B | `ansi`、`progress`、`build_noise`、`shared` | 改写时 |
-| `large` | `>= 24,001 B` 的普通结果 | 依次执行 `envelope`、`repeat`、`ansi`、`progress`、`dedup`、`mojibake`、`inline_data`、`base64_elide`、`hash`、`shared`，默认不强制裁剪 | 改写时 |
-| `inline-data` | `>= 1,024 B` 且含大段 base64 data URI | 执行 `envelope`、`ansi`、`inline_data`、`shared` | 改写时 |
-| `blobs` | 长编码串候选，至少 1024 B | 常规文本链加 `progress`、`base64_elide` | 改写时 |
-| `short-summary` | 匹配成功的 summary 更新 | 解包后以 `shorten_summary` 缩短固定确认语 | 关 |
-| `redraws` | Shell 含疑似同行回车且至少 512 B | 在常规 Shell 链中加入 `progress` | 改写时 |
-| `shell` | 工具为 `exec_command` 或 `write_stdin` | 执行 `envelope`、`ansi`、`dedup`、`mojibake`、`hash`、`shared` | 关 |
-| `context` | 其他 `Execute` / `Wait` / `Terminate` 结果 | 执行 `envelope`、`ansi`、`dedup`、`mojibake`、`hash`、`shared` | 关 |
+| `auto` | 其余 outcome | 每个文本块解包后识别格式，按子段执行策略 | 仅有损策略的净收益足够时 |
+
+自动模式的入口在 [auto.go](internal/filter/auto.go)，格式识别在 [content.go](internal/filter/strategy/content.go)。`hook.route` 是便于检索的代表性标签，如 `search`、`file-list`、`test-runs`、`shell` 或 `context`。同一结果的全部命中见 `hook.steps`，按首次命中顺序列出，每个策略合计各段的字节变化。最后追加的缓存提示计入 `hook.after`。
+
+- 每块独立解包。复合调用缺少 Shell 工具名时，要求六位小写十六进制 `chunk_id`、数字类型的耗时和原始 token 数，以及原有的字段白名单、退出码或运行中会话检查。
+- 完整 JSON 块达到 128 B 时尝试紧凑化和表格化。混合输出按行边界解码完整对象或数组，保留前后文字。自动 TOON 保留标量值、类型与首行字段顺序，后续行按首行对齐。需要机器可解析的 JSON 请指定 `minify`。
+- 逐行识别连续路径、搜索命中、PowerShell 格式化属性和目录表、编译诊断、测试成功行、构建进度和重复日志。按 hunk 计数保护 diff 增删行，单独识别完整 HTML 文档与 Markdown 围栏。工具目录和锁文件保留来源校验。超过 8 MiB 的块不进入分段扫描。
+- 普通文本片段执行重绘、去重、乱码修复、内联数据、哈希和公共片段处理。专用格式和代码围栏隔离，避免跨段折叠。多个有损策略共用恢复提示。引擎在有损改写生效后再算一次禁用有损策略的结果，只有带提示的 UTF-8 字节数和 Unicode 码点数都严格小于原文及无缓存结果才写盘。否则保留无缓存结果。乱码修复警告可能使短输出增长。
+- 默认仍不自动调用 `cap`、`truncate`、`shape` 和行号剥离。需要按字节保留原文时使用 `// interpose:pass`。
 
 ## 内置策略参考
 
@@ -133,9 +129,10 @@ go test ./...
 | `shared` | 在同一文本块内逐行对照未改写的前两行与后两行，折叠长度 `>= shared_chars`（默认 18）的共同子串 | 允许多个不对齐共同子串；跳过行长超 `4,096 B` 的窗口；窗口含长十六进制串或 `hash` 缩写时跳过，其他窗口继续处理 |
 | `progress` | 折叠 Shell 同行回车重绘，保留最后一个非空帧 | 保留 CRLF，须缓存，提示抵消收益时回退 |
 | `dedup` | 连续至少三行完全相同时保留一行并标出总次数 `[xN]` | 跳过空白行、缩进不同的行和无收益的短串 |
-| `grep_group` | 按连续文件名分组 `path:行号:内容`，支持 Windows 盘符 | 保持出现顺序、空匹配、列号与缩进，混入上下文行则整块跳过 |
+| `grep_group` | 按连续文件名分组 `path:行号:内容`，支持 Windows 盘符 | 保持出现顺序、空匹配、列号与缩进，自动模式还可按目录分组，保留同路径的 rg 上下文行及分隔符 |
+| `ps_list` / `ps_table` | 收紧 PowerShell 属性冒号前及目录表元数据的对齐空格 | 仅自动模式，保留属性值与文件名内部空格 |
 | `minify_json` | 对完整对象或数组仅清除 JSON 语法空白 | 保留键顺序、重复键、数字原文和字符串转义 |
-| `toon` | 等列的扁平对象数组转为 TOON 表格，按首行列顺序输出 | 至少两行，键为简单标识符，无重复键，须短于紧凑 JSON，须缓存 |
+| `toon` | 等列的扁平对象数组转为 TOON 表格，按首行列顺序输出 | 至少两行，键为简单标识符，无重复键，须短于紧凑 JSON，自动模式无缓存 |
 | `base64_elide` | 折叠至少 1024 字符的标准 base64，标明解码字节数 | 严格解码，排除纯数字、十六进制与缺少大小写或数字的串，JSON 仅在显式 json 模式处理，须缓存 |
 | `lockfile` | 将 npm v1–3、Cargo、pnpm 的 `packages` 段和 Yarn v1 锁文件整理为排序去重的 `name@version` 清单 | 省略依赖边、源和校验值，仅支持常见生成格式，未提取到版本时跳过，须缓存 |
 | `web_md` | 将网页 HTML 转为简化 Markdown，保留正文、链接、图片地址和预格式代码 | 跳过脚本、样式和页面头部，不执行 JS，不请求资源，须缓存 |
@@ -149,15 +146,15 @@ go test ./...
 | `test_summary` | 折叠连续三条以上的测试成功行，区分用例和 Go 包 | 保留跳过、失败、未知行和运行器汇总，须缓存 |
 | `build_noise` | 压缩连续的编译、检查、依赖下载、目录切换等进度行 | 仅处理识别出的格式，保留首尾和诊断，须缓存 |
 | `log_group` | 聚合仅时间戳不同的连续同级日志，保留首尾时间和中间条数 | 保留不同的 ID、数值、路径与堆栈顺序，须缓存 |
-| `lint_group` | 连续相同的 lint / 编译诊断共用消息并列出每个文件位置 | 保留严重级别、规则号、行列及其他文本，仅处理成功路由，须缓存 |
-| `diff_context` | 显式预览统一 diff，连续超过六行的未改动上下文只保留两端各两行 | 校验区块行数，保留文件头、区块头和全部增删行，预览不能直接应用，须缓存 |
+| `lint_group` | 连续相同的 lint / 编译诊断共用消息并列出每个文件位置 | 保留严重级别、规则号、行列及其他文本，仅处理成功路由，无缓存 |
+| `diff_context` | 预览统一 diff，连续超过六行的未改动上下文只保留两端各两行 | 校验区块行数，保留文件头、区块头和全部增删行，预览不能直接应用，须缓存 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。
 
 ### 按需启用总字节预算（`limit`）
 
-默认路由不含 `limit`，仅调低顶层 `limit_bytes` 不会触发裁剪。如需对特定任务施加总字节上限，可在 `diagnostics` 之后、`large` 之前插入类似路由（预算作用于整次结果的所有文本块）：
+默认路由不含 `limit`，仅调低顶层 `limit_bytes` 不会触发裁剪。如需对特定任务施加总字节上限，可在 `diagnostics` 之后、`auto` 之前插入类似路由（预算作用于整次结果的所有文本块）：
 
 ```json
 {

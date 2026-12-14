@@ -3,6 +3,7 @@ package strategy
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -25,6 +26,17 @@ func only(obj map[string]any, keys ...string) bool {
 	return true
 }
 
+// A compound cell may report only its first tool. Require the full
+// transport signature before inferring a missing shell tool.
+var chunkID = regexp.MustCompile("^[0-9a-f]{6}$")
+
+func shellResult(obj map[string]any) bool {
+	id, _ := obj["chunk_id"].(string)
+	_, wall := obj["wall_time_seconds"].(json.Number)
+	_, tokens := obj["original_token_count"].(json.Number)
+	return wall && tokens && chunkID.MatchString(id)
+}
+
 // Unwrap only entirely recognized, successful results. Never discard a
 // rejected promise, structuredContent, an unknown field or a media block.
 func unwrap(m Meta, value any) (string, string, bool) {
@@ -35,7 +47,7 @@ func unwrap(m Meta, value any) (string, string, bool) {
 	if obj["status"] == "fulfilled" && only(obj, "status", "value") {
 		return unwrap(m, obj["value"])
 	}
-	if output, ok := obj["output"].(string); ok && (m.HasTool("exec_command") || m.HasTool("write_stdin")) &&
+	if output, ok := obj["output"].(string); ok && (m.HasTool("exec_command") || m.HasTool("write_stdin") || shellResult(obj)) &&
 		only(obj, "output", "exit_code", "session_id", "wall_time_seconds", "original_token_count", "chunk_id") {
 		if id, ok := obj["session_id"].(json.Number); ok && obj["exit_code"] == nil {
 			if _, err := strconv.ParseUint(id.String(), 10, 64); err != nil {

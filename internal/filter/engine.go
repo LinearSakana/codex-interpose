@@ -88,6 +88,9 @@ func (e *Engine) apply(route route, m Meta, in []string, report Report) ([]strin
 	}
 
 	m.LimitBytes, m.SharedChars = r.LimitBytes, r.SharedChars
+	if route.Action == "auto" {
+		return e.auto(m, in, report)
+	}
 	always := report.CacheEnabled
 	report.CacheEnabled = always || route.CacheOnChange
 	cache := plan{bucket: persist.Today(e.cacheDir, m.Session)}
