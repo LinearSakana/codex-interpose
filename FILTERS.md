@@ -36,7 +36,7 @@ go test ./...
 | `allowlist` | `condition[]` | 白名单条件数组，优先于 `routes` 求值，命中任一项即直接透传 |
 | `routes` | `route[]` | 路由规则数组，自上而下选择第一条满足条件和 `require_change` 的规则；名称不可重复 |
 
-未命中任何路由、缺少 `session_id` 或未知 RPC 均默认透传。内置白名单默认放行 `apply_patch`、`view_image`，以及 JS 源码中包含独占一行 `// interpose:pass` 注释的执行（可在需要核对原始输出或读取缓存时临时使用）。
+未命中任何路由、缺少 `session_id` 或未知 RPC 均默认透传。内置白名单默认放行 `apply_patch`、`view_image`，以及源码中包含独占一行 `// interpose:pass` 或 `# interpose:pass`（适用于 PowerShell / `functions.exec_command`）注释的执行（可在需要核对原始输出或读取缓存时临时使用）。
 
 ### 匹配条件（`condition`）
 
@@ -73,7 +73,7 @@ go test ./...
 
 ### 显式选择输出格式
 
-在执行的 JS 源码中独占一行写下以下注释即可选择对应的内置路由。作用范围是本次结果的各个文本块，先执行 `envelope`，白名单、raw、失败诊断仍优先。若有多个注释，采用规则文件中排在最前的路由。
+在执行的源码中独占一行写下以下注释即可选择对应的内置路由（JS 使用 `// interpose:<模式>`，PowerShell / `functions.exec_command` 等支持 `#` 注释的环境可使用 `# interpose:<模式>`）。作用范围是本次结果的各个文本块，先执行 `envelope`，白名单、raw、失败诊断仍优先。若有多个注释，采用规则文件中排在最前的路由。
 
 | 源码注释 | 后续策略 | 缓存 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ go test ./...
 | `diff_context` | 预览统一 diff，连续超过六行的未改动上下文只保留两端各两行 | 校验区块行数，保留文件头、区块头和全部增删行，预览不能直接应用，须缓存 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
-**结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。
+**结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在源码中加入独占一行的 `// interpose:pass`（或 PowerShell 中的 `# interpose:pass`）。
 
 ### 按需启用总字节预算（`limit`）
 

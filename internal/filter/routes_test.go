@@ -39,7 +39,7 @@ func TestOutputRoutes(t *testing.T) {
 		{"web-fetch", "", rows("<p>item %d</p><script>noise()</script>\n", 100), "web_md"},
 		{"minify", "// interpose:minify", records, "minify_json"},
 		{"json", "// interpose:json", records, "toon"},
-		{"web", "// interpose:web", rows("<!-- badge %d -->\n", 100) + "body", "md_slim"},
+		{"web", "# interpose:web\nGet-Content page.md", rows("<!-- badge %d -->\n", 100) + "body", "md_slim"},
 		{"unnumber", "// interpose:unnumber", numbered, "strip_line_numbers"},
 		{"rle", "// interpose:rle", numbered, "rle"},
 		{"cap", "// interpose:cap", rows("event %d\n", 400), "cap"},
@@ -55,6 +55,9 @@ func TestOutputRoutes(t *testing.T) {
 			m := Meta{Session: "test", Stage: "outcome", RPC: "Execute", Source: tc.source, Tools: []string{"exec_command"}}
 			if tc.route == "web-fetch" {
 				m.Tools = []string{"web_fetch"}
+			}
+			if tc.route == "web" {
+				m.Tools = []string{"exec_command", "write_stdin"}
 			}
 			out, r := e.Process(m, []string{tc.in})
 			if r.Error != "" || r.Route != tc.route || r.After >= r.Before || !slices.ContainsFunc(r.Steps, func(step Step) bool { return step.Name == tc.step && step.Changed }) {

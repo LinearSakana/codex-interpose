@@ -2,7 +2,7 @@
   "version": 1,
   "allowlist": [
     { "tools": ["apply_patch", "view_image"] },
-    { "source": "(?m)^\\s*//\\s*interpose:pass\\s*$" }
+    { "source": "(?m)^\\s*(?://|#)\\s*interpose:pass\\s*$" }
   ],
   "routes": [
     {

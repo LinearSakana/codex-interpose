@@ -33,5 +33,6 @@ class RecallTests(unittest.TestCase):
         rows = [request("dump"), outcome(), request("other"), request("// interpose:pass\ndump")]
         self.assertEqual(measure(rows, 1)["ansi"]["rate"], 0)
         self.assertEqual(measure(rows, 2)["ansi"]["reasons"], {"retry": 1})
+        self.assertEqual(measure([request("dump"), outcome(), request("# interpose:pass\ndump")], 1)["ansi"]["reasons"], {"retry": 1})
         self.assertEqual(measure([outcome(rollback="never worse")]), {})
         self.assertEqual(measure([outcome(), request("ALL_TOOLS.filter(x)")])["catalog"]["rate"], 1)

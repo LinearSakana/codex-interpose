@@ -7,7 +7,7 @@ from pathlib import Path
 
 from observe_server import default_trace_path
 
-PASS = re.compile(r"(?m)^[ \t]*//[ \t]*interpose:pass[ \t]*\r?$")
+PASS = re.compile(r"(?m)^[ \t]*(?://|#)[ \t]*interpose:pass[ \t]*\r?$")
 CACHE = re.compile(r"\b[a-f0-9]{16}\.(?:txt|json)\b", re.I)
 LOOKUP = re.compile(r"\bALL_TOOLS\s*\.\s*(?:find|filter)\s*\(")
 

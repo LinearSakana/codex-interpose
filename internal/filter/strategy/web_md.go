@@ -10,7 +10,7 @@ import (
 func init() { registerCached("web_md", each(webMarkdown)) }
 
 var htmlTag = regexp.MustCompile(`(?i)</?[a-z][a-z0-9-]*(?:\s|/?>)`)
-var webMode = regexp.MustCompile(`(?m)^\s*//\s*interpose:web\s*$`)
+var webMode = regexp.MustCompile(`(?m)^\s*(?://|#)\s*interpose:web\s*$`)
 
 func webMarkdown(m Meta, s string) (string, string) {
 	t := strings.TrimSpace(s)

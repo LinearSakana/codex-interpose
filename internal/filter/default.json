@@ -3,7 +3,7 @@
   "limit_bytes": 24000,
   "shared_chars": 14,
   "allowlist": [
-    { "source": "(?m)^\\s*//\\s*interpose:pass\\s*$" },
+    { "source": "(?m)^\\s*(?://|#)\\s*interpose:pass\\s*$" },
     { "tools": ["apply_patch", "view_image"] }
   ],
   "routes": [
@@ -20,102 +20,102 @@
     },
     {
       "name": "minify",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:minify\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:minify\\s*$" },
       "action": "filter",
       "filters": ["envelope", "minify_json"]
     },
     {
       "name": "json",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:json\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:json\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "base64_elide", "minify_json", "toon"]
     },
     {
       "name": "lockfile",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:lockfile\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:lockfile\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "lockfile"]
     },
     {
       "name": "web",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:web\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:web\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "web_md", "md_slim"]
     },
     {
       "name": "unnumber",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:unnumber\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:unnumber\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "strip_line_numbers"]
     },
     {
       "name": "rle",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:rle\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:rle\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "rle"]
     },
     {
       "name": "cap",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:cap\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:cap\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "ansi", "progress", "dedup", "inline_data", "base64_elide", "cap", "shared"]
     },
     {
       "name": "truncate",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:truncate\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:truncate\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "truncate"]
     },
     {
       "name": "shape",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:shape\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:shape\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "shape"]
     },
     {
       "name": "files",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:files\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:files\\s*$" },
       "action": "filter",
       "filters": ["envelope", "file_group"]
     },
     {
       "name": "tests",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:tests\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:tests\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "ansi", "test_summary", "shared"]
     },
     {
       "name": "build",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:build\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:build\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "ansi", "progress", "build_noise", "shared"]
     },
     {
       "name": "logs",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:logs\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:logs\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "ansi", "log_group", "dedup", "shared"]
     },
     {
       "name": "lint",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:lint\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:lint\\s*$" },
       "action": "filter",
       "filters": ["envelope", "ansi", "lint_group"]
     },
     {
       "name": "diff",
-      "when": { "source": "(?m)^\\s*//\\s*interpose:diff\\s*$" },
+      "when": { "source": "(?m)^\\s*(?://|#)\\s*interpose:diff\\s*$" },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "diff_context"]

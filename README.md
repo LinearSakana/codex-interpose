@@ -27,7 +27,7 @@ bin\codex-interpose.exe
 
 - **抗客户端更新**：`internal/config` 通过读取 `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\OpenAI.Codex_*` 动态定位官方 `codex.exe` 与 `codex-code-mode-host.exe`，无需随商店更新手动改路径。
 - **双阶段拦截**：代理在协议层保留 `raw`（工具返回进入 V8 之前）与 `outcome`（`Execute` / `Wait` / `Terminate` 返回进入模型上下文之前）两个阶段。默认规则透传 `raw`、保留长正文，重点压缩结构化外层信封、工具目录、周期重复行、内嵌 base64 data URI、长哈希、跨行公共前缀及 ANSI/乱码噪音，并可按需启用总字节预算。
-- **按输出格式处理**：可自动折叠进度重绘和重复行，分组搜索命中与文件列表，精简锁文件、网页和构建测试日志。需要 JSON 表格、结构预览或 diff 上下文压缩时，可用独占一行的 `// interpose:json`、`// interpose:shape` 或 `// interpose:diff`。[策略与路由指南](FILTERS.md#显式选择输出格式)列出全部模式和回读方式。
+- **按输出格式处理**：可自动折叠进度重绘和重复行，分组搜索命中与文件列表，精简锁文件、网页和构建测试日志。需要 JSON 表格、结构预览或 diff 上下文压缩时，可用独占一行的 `// interpose:json`、`// interpose:shape` 或 `// interpose:diff`（PowerShell 注释同样支持 `# interpose:...`）。[策略与路由指南](FILTERS.md#显式选择输出格式)列出全部模式和回读方式。
 
 ## 快速开始
 

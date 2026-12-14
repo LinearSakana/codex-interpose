@@ -55,7 +55,7 @@ func TestComposeMixedOutcome(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &original) != nil || !slices.Equal(original, in) {
 		t.Fatal("cache recovery", err)
 	}
-	for _, boundary := range []Meta{{Stage: "raw"}, {Failed: true}, {Source: "// interpose:pass"}, {Tools: []string{"apply_patch", "exec_command"}}} {
+	for _, boundary := range []Meta{{Stage: "raw"}, {Failed: true}, {Source: "// interpose:pass"}, {Source: "# interpose:pass"}, {Tools: []string{"apply_patch", "exec_command"}}} {
 		boundary.Session = m.Session
 		got, r := e.Process(boundary, in)
 		if !slices.Equal(got, in) || len(r.Cache) > 0 {
