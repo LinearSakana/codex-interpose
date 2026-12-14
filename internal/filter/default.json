@@ -43,7 +43,7 @@
       "when": { "source": "(?m)^\\s*//\\s*interpose:web\\s*$" },
       "action": "filter",
       "cache_on_change": true,
-      "filters": ["envelope", "web_md"]
+      "filters": ["envelope", "web_md", "md_slim"]
     },
     {
       "name": "catalog",
@@ -70,7 +70,7 @@
       "when": { "tools": ["web_fetch", "WebFetch", "*.web_fetch", "mcp__*__web_fetch"], "min_bytes": 512 },
       "action": "filter",
       "cache_on_change": true,
-      "filters": ["envelope", "web_md"]
+      "filters": ["envelope", "web_md", "md_slim"]
     },
     {
       "name": "large",
