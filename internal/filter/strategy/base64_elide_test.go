@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -54,5 +55,39 @@ func TestBase64Elide(t *testing.T) {
 		if got, _ := elideBase64(Meta{}, in); got != in {
 			t.Errorf("changed %.12s", in)
 		}
+	}
+}
+
+func TestWrappedStatus(t *testing.T) {
+	for _, eol := range []string{"\n", "\r\n"} {
+		block := strings.Repeat(strings.Repeat("Az09", 16)+eol, 4)
+		for _, status := range []string{"FAIL", "PASS", "DONE", "true", "FAILED", "Az09"} {
+			if got, _ := elideBase64(Meta{}, block+status); got != "[base64 · 192 B]"+eol+status {
+				t.Errorf("status lost: %q", got)
+			}
+		}
+		if got, _ := elideBase64(Meta{}, block+"YQ=="); got != "[base64 · 193 B]" {
+			t.Error(got)
+		}
+	}
+}
+
+func TestInvalidWrappedRun(t *testing.T) {
+	bad := strings.Repeat(strings.Repeat("abcd", 16)+"\n", 10000)
+	got, _ := elideBase64(Meta{}, bad+"-- end --\n"+strings.Repeat("Az09", 64))
+	if got != bad+"-- end --\n[base64 · 192 B]" {
+		t.Fatal("invalid run changed or subsequent blob missed")
+	}
+}
+
+func BenchmarkInvalidWrappedRun(b *testing.B) {
+	for _, n := range []int{1000, 10000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			input := strings.Repeat(strings.Repeat("abcd", 16)+"\n", n)
+			b.SetBytes(int64(len(input)))
+			for b.Loop() {
+				elideBase64(Meta{}, input)
+			}
+		})
 	}
 }

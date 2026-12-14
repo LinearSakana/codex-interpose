@@ -95,6 +95,12 @@ func consumeWrappedBase64(s string, i int) (end int, clean string, ok bool) {
 		if body == "" || len(body) > width || !multiBlobLine.MatchString(body) {
 			break
 		}
+		// An unpadded short line can be an independent status (FAIL,
+		// DONE, ...). Only include it before an explicit PEM terminator.
+		if len(body) < width && !strings.HasSuffix(body, "=") &&
+			(!nl || !strings.HasPrefix(s[pos+len(line)+1:], "-----END ")) {
+			break
+		}
 		joined.WriteString(body)
 		lines++
 		end = pos + len(body)
@@ -126,14 +132,17 @@ func elideBase64(m Meta, s string) (string, string) {
 	}
 	structured := kind == "structured JSON" || kind == "labelled JSON" || kind == "JSON lines"
 	var b strings.Builder
-	last := 0
+	last, scanned := 0, 0
 	for _, span := range blobRun.FindAllStringIndex(s, -1) {
 		i, j := span[0], span[1]
 		if i < last {
 			continue
 		}
-		if !structured {
+		if !structured && i >= scanned {
 			if end, clean, ok := consumeWrappedBase64(s, i); ok {
+				// Do not retry every suffix of an invalid fixed-width run.
+				// Only last advances the output cursor on successful decode.
+				scanned = end
 				if decoded, ok := decodeBase64Payload(clean); ok {
 					b.WriteString(s[last:i])
 					fmt.Fprintf(&b, "[base64 · %d B]", len(decoded))
