@@ -77,6 +77,7 @@ go test ./...
 | `// interpose:lockfile` | `lockfile` | 改写时 |
 | `// interpose:web` | `web_md` → `md_slim` | 改写时 |
 | `// interpose:unnumber` | `strip_line_numbers` | 改写时 |
+| `// interpose:rle` | `rle` | 改写时 |
 
 ### 默认内置路由
 
@@ -120,6 +121,7 @@ go test ./...
 | `web_md` | 将网页 HTML 转为简化 Markdown，保留正文、链接、图片地址和预格式代码 | 跳过脚本、样式和页面头部，不执行 JS，不请求资源，须缓存 |
 | `md_slim` | 清理网页 Markdown 的常见 CI 徽章、HTML 注释以及超过两行的连续空白 | 保留普通图片、链接、引用定义、围栏与缩进代码，须缓存 |
 | `strip_line_numbers` | 移除连续文件行号并保留首尾行号 | 至少五行，分隔符统一为制表符、箭头或竖线，保留原缩进，须缓存 |
+| `rle` | 对带连续行号的相同内容标注重复总数和行号区间 | 保留缩进差异，普通文本回退到 `dedup`，须缓存 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。

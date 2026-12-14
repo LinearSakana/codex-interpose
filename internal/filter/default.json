@@ -53,6 +53,13 @@
       "filters": ["envelope", "strip_line_numbers"]
     },
     {
+      "name": "rle",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:rle\\s*$" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "rle"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
