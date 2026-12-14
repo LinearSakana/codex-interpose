@@ -39,6 +39,13 @@
       "filters": ["envelope", "lockfile"]
     },
     {
+      "name": "web",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:web\\s*$" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "web_md"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
@@ -57,6 +64,13 @@
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "lockfile"]
+    },
+    {
+      "name": "web-fetch",
+      "when": { "tools": ["web_fetch", "WebFetch", "*.web_fetch", "mcp__*__web_fetch"], "min_bytes": 512 },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "web_md"]
     },
     {
       "name": "large",
