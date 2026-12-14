@@ -20,7 +20,7 @@
     },
     {
       "name": "catalog",
-      "when": { "source": "\\b(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]", "min_bytes": 4096 },
+      "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["catalog"]
