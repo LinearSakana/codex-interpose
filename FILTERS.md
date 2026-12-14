@@ -84,6 +84,7 @@ go test ./...
 | `// interpose:files` | `file_group` | 关 |
 | `// interpose:tests` | `ansi` → `test_summary` | 改写时 |
 | `// interpose:build` | `ansi` → `progress` → `build_noise` | 改写时 |
+| `// interpose:logs` | `ansi` → `log_group` → `dedup` | 改写时 |
 
 ### 默认内置路由
 
@@ -137,6 +138,7 @@ go test ./...
 | `file_group` | 连续同目录路径仅显示一次目录前缀，逐行列出文件名 | 支持 Windows 和 Unix，保留顺序和重复项，遇到行号匹配则跳过 |
 | `test_summary` | 折叠连续三条以上的测试成功行，区分用例和 Go 包 | 保留跳过、失败、未知行和运行器汇总，须缓存 |
 | `build_noise` | 压缩连续的编译、检查、依赖下载、目录切换等进度行 | 仅处理识别出的格式，保留首尾和诊断，须缓存 |
+| `log_group` | 聚合仅时间戳不同的连续同级日志，保留首尾时间和中间条数 | 保留不同的 ID、数值、路径与堆栈顺序，须缓存 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。
