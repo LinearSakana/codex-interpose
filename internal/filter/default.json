@@ -108,6 +108,13 @@
       "filters": ["envelope", "ansi", "log_group", "dedup"]
     },
     {
+      "name": "lint",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:lint\\s*$" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "ansi", "lint_group"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
