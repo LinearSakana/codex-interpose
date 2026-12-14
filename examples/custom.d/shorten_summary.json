@@ -1,0 +1,4 @@
+{
+  "pattern": "^Running summary updated\\.$",
+  "replace": "Summary saved."
+}

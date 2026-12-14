@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "limit_bytes": 24000,
+  "shared_chars": 18,
+  "allowlist": [
+    { "source": "(?m)^\\s*//\\s*interpose:pass\\s*$" },
+    { "tools": ["apply_patch", "view_image"] }
+  ],
+  "routes": [
+    {
+      "name": "raw",
+      "when": { "stage": "raw" },
+      "action": "pass"
+    },
+    {
+      "name": "diagnostics",
+      "when": { "failed": true },
+      "action": "filter",
+      "filters": ["ansi", "mojibake"]
+    },
+    {
+      "name": "catalog",
+      "when": { "source": "\\b(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]", "min_bytes": 4096 },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["catalog"]
+    },
+    {
+      "name": "large",
+      "when": { "min_bytes": 24001 },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "repeat", "ansi", "mojibake", "inline_data", "hash", "shared"]
+    },
+    {
+      "name": "inline-data",
+      "when": { "min_bytes": 1024, "text": "(?i)data:[a-z0-9.+/-]+;base64,[a-z0-9+/=]{1000}" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "ansi", "inline_data"]
+    },
+    {
+      "name": "shell",
+      "when": { "tools": ["exec_command", "write_stdin"] },
+      "action": "filter",
+      "filters": ["envelope", "ansi", "mojibake", "hash", "shared"]
+    },
+    {
+      "name": "context",
+      "when": { "rpc": ["Execute", "Wait", "Terminate"] },
+      "action": "filter",
+      "filters": ["envelope", "ansi", "mojibake", "hash", "shared"]
+    }
+  ]
+}

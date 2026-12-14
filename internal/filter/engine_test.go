@@ -1,0 +1,131 @@
+package filter
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+func TestOptInOnly(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "cache")
+	e := Open("builtin", root)
+	if e.Warning() != "" {
+		t.Fatal(e.Warning())
+	}
+	raw := `{"session_id":432,"output":""}`
+	long := strings.Repeat("x", 100000)
+	for _, test := range []struct {
+		meta         Meta
+		input, route string
+		change       bool
+	}{
+		{Meta{Tools: []string{"write_stdin"}}, raw, "shell", true},
+		{Meta{Tools: []string{"exec_command", "apply_patch"}}, long, "allowlist[1]", false},
+		{Meta{Source: "// interpose:pass\ntext(x)"}, long, "allowlist[0]", false},
+		{Meta{Failed: true}, long, "diagnostics", false},
+		{Meta{Stage: "raw", Tools: []string{"exec_command"}}, long, "raw", false},
+		{Meta{}, "浣犲ソ", "context", true},
+		{Meta{}, `{"value":"浣犲ソ"}`, "context", false},
+	} {
+		m := test.meta
+		m.Session = "s"
+		m.RPC = "Execute"
+		if m.Stage == "" {
+			m.Stage = "outcome"
+		}
+		out, r := e.Process(m, []string{test.input})
+		if r.Route != test.route || r.CacheEnabled || r.Cache != "" || r.Error != "" || (out[0] != test.input) != test.change {
+			t.Errorf("%+v", r)
+		}
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatal("ordinary traffic created a cache")
+	}
+}
+func TestCacheIsolationAndBudget(t *testing.T) {
+	root := t.TempDir()
+	policy := filepath.Join(root, "limit.json")
+	if err := os.WriteFile(policy, []byte(`{"version":1,"routes":[{"name":"budget","when":{"min_bytes":24001},"action":"filter","cache":true,"filters":["limit"]}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e := Open(policy, root)
+	in := []string{"开始" + strings.Repeat("中文", 3000), strings.Repeat("B", 8000), strings.Repeat("🪴", 6000) + "结束"}
+	m := Meta{Session: "../A", RPC: "Wait", Stage: "outcome"}
+	out, r := e.Process(m, in)
+	if r.Error != "" || !r.CacheEnabled || r.Cache == "" || r.After > 24000 || !strings.HasPrefix(out[0], "开始") || !strings.Contains(out[2], "结束") || !strings.Contains(out[2], filepath.FromSlash(r.Cache)) || !utf8.ValidString(strings.Join(out, "")) {
+		t.Fatalf("%+v", r)
+	}
+	if len(out) != len(in) || out[1] != "" {
+		t.Fatal("block alignment")
+	}
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(r.Cache)))
+	var saved []string
+	if err != nil || json.Unmarshal(b, &saved) != nil || !slices.Equal(saved, in) {
+		t.Fatal("incorrect backup")
+	}
+	_, r2 := e.Process(m, in)
+	if r.Cache != r2.Cache {
+		t.Fatal("cache not deduplicated")
+	}
+	m.Session = "../B"
+	_, r3 := e.Process(m, in)
+	if filepath.Dir(r.Cache) == filepath.Dir(r3.Cache) {
+		t.Fatal("crossed sessions")
+	}
+	file := filepath.Join(root, "as-file")
+	os.WriteFile(file, []byte("test"), 0600)
+	out, r = Open(policy, file).Process(m, in)
+	if !slices.Equal(out, in) || r.Error == "" || r.After != r.Before || r.Cache != "" {
+		t.Fatal("cache failure not rolled back")
+	}
+}
+func TestCustomFilesAndReload(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "rules.d"), 0700)
+	policy := filepath.Join(dir, "rules.json")
+	extra := filepath.Join(dir, "rules.d", "local.json")
+	write := func(name, s string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(policy, `{"version":1,"routes":[
+  {"name":"shell","when":{"tools":["exec_*"],"sessions":["s*"],"source":"echo","text":"#","min_bytes":3,"max_bytes":8},"action":"filter","filters":["local"]},
+  {"name":"shadow","when":{"stage":"raw"},"action":"cache"}]}`)
+	write(extra, `{"pattern":"#(.*)","replace":"$1!"}`)
+	e := Open(policy, dir)
+	m := Meta{RPC: "Execute", Session: "sess", Tools: []string{"exec_command"}, Source: "echo", Stage: "outcome"}
+	run := func(want string, warn bool) {
+		t.Helper()
+		e.next = time.Time{}
+		got, r := e.Process(m, []string{"#ok"})
+		if got[0] != want || (r.Warning != "") != warn || r.Error != "" {
+			t.Fatalf("%q %+v", got, r)
+		}
+	}
+	run("ok!", false)
+	write(extra, `{"pattern":"["}`)
+	run("ok!", true)
+	write(extra, `{"pattern":"#","replace":"new "}`)
+	run("new ok", false)
+	m.Tools = nil
+	run("#ok", false)
+	m.Tools = []string{"exec_command"}
+	m.Stage = "raw"
+	got, r := e.Process(m, []string{"#ok"})
+	if got[0] != "#ok" || r.Route != "shadow" || r.Cache == "" {
+		t.Fatal(r)
+	}
+	write(policy, `{"version":1,"typo":true}`)
+	invalid := Open(policy, dir)
+	got, r = invalid.Process(m, []string{"#ok"})
+	if r.Warning == "" || got[0] != "#ok" {
+		t.Fatal(r)
+	}
+}

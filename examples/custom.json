@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "allowlist": [
+    { "tools": ["apply_patch", "view_image"] },
+    { "source": "(?m)^\\s*//\\s*interpose:pass\\s*$" }
+  ],
+  "routes": [
+    {
+      "name": "short-summary",
+      "when": {
+        "stage": "outcome",
+        "tools": ["mcp__*summary", "*.update_running_summary"],
+        "failed": false,
+        "text": "Running summary updated\\."
+      },
+      "action": "filter",
+      "filters": ["envelope", "shorten_summary"]
+    }
+  ]
+}
