@@ -110,7 +110,6 @@ func compactRun(kind, raw string) string {
 // Run lets the engine account for and accept or decline each local edit.
 type Run func(id, text string, fn Func) string
 
-var lockSource = regexp.MustCompile("(?i)\\b(?:package-lock\\.json|Cargo\\.lock|pnpm-lock\\.yaml|yarn\\.lock)\\b")
 var webTool = regexp.MustCompile("^(?:WebFetch|.*[.]web_fetch|mcp__.*__web_fetch|web_fetch)$")
 var summaryTool = regexp.MustCompile("(?:^mcp__.*summary|[.]update_running_summary)$")
 
@@ -126,7 +125,7 @@ func Auto(m Meta, s string, run Run, summary Func) string {
 			return v
 		}
 	}
-	if len(s) >= 1024 && lockSource.MatchString(m.Source) {
+	if len(s) >= 1024 {
 		if v := apply("lockfile", s); v != s {
 			return v
 		}

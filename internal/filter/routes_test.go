@@ -35,7 +35,7 @@ func TestOutputRoutes(t *testing.T) {
 		{"search", "rg -n tag", rows("src/project/example.txt:%d:  match:here\n", 100), "grep_group"},
 		{"test-runs", "go test ./...", rows("ok\tproject/pkg%d\t(cached)\n", 80), "test_summary"},
 		{"build-runs", "cargo build", builds, "build_noise"},
-		{"lock-read", "cat Cargo.lock", rows("[[package]]\nname = \"lib%d\"\nversion = \"1\"\n", 60), "lockfile"},
+		{"lock-read", "Get-Content $lockPath", rows("[[package]]\nname = \"lib%d\"\nversion = \"1\"\n", 60), "lockfile"},
 		{"web-fetch", "", rows("<p>item %d</p><script>noise()</script>\n", 100), "web_md"},
 		{"auto-rle", "", numbered, "rle"},
 		{"minify", "// interpose:minify", records, "minify_json"},

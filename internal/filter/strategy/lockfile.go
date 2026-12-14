@@ -12,15 +12,16 @@ func init() { registerCached("lockfile", each(lockfile)) }
 
 func lockfile(_ Meta, s string) (string, string) {
 	t := strings.TrimSpace(s)
-	first := head(t, 512)
+	first := head(t, 2048)
+	firstLine, _, _ := strings.Cut(first, "\n")
 	var kind string
 	var packages []string
 	switch {
-	case strings.HasPrefix(t, "{") && strings.Contains(t, "\"lockfileVersion\""):
+	case strings.HasPrefix(t, "{") && strings.Contains(first, "\"lockfileVersion\""):
 		kind = "package-lock.json"
 		packages = npmPackages(t)
 	case strings.Contains(first, "[[package]]") && (strings.HasPrefix(t, "#") || strings.HasPrefix(t, "version = ") || strings.HasPrefix(t, "[[package]]")):
-		kind = "Cargo.lock"
+		kind = tomlLockKind(first, t)
 		packages = sectionPackages(t, false)
 	case strings.Contains(first, "yarn lockfile v1") && strings.HasPrefix(t, "#"):
 		kind = "yarn.lock"
@@ -28,6 +29,9 @@ func lockfile(_ Meta, s string) (string, string) {
 	case strings.HasPrefix(t, "lockfileVersion:"):
 		kind = "pnpm-lock.yaml"
 		packages = pnpmPackages(t)
+	case goSumLine.MatchString(strings.TrimSuffix(firstLine, "\r")):
+		kind = "go.sum"
+		packages = goSumPackages(t)
 	}
 	if len(packages) == 0 {
 		return s, ""
@@ -35,6 +39,17 @@ func lockfile(_ Meta, s string) (string, string) {
 	slices.Sort(packages)
 	packages = slices.Compact(packages)
 	return fmt.Sprintf("[%s · %d package versions]\n%s", kind, len(packages), strings.Join(packages, "\n")), kind
+}
+
+func tomlLockKind(first, full string) string {
+	switch {
+	case strings.Contains(first, "Poetry") || strings.Contains(full, "\nlock-version = "):
+		return "poetry.lock"
+	case strings.Contains(first, "requires-python = ") || strings.Contains(first, "resolution-markers = ") || strings.Contains(first, "revision = "):
+		return "uv.lock"
+	default:
+		return "Cargo.lock"
+	}
 }
 
 type npmEntry struct {
@@ -88,22 +103,27 @@ func npmPackages(s string) []string {
 
 var selectorName = regexp.MustCompile(`^"?(@?[\w./-]+)@`)
 var lockField = regexp.MustCompile(`^(name|version) = "([^"]+)"$`)
+var virtualSource = regexp.MustCompile(`^source\s*=\s*\{\s*virtual\s*=`)
 
-// Scan generated Cargo and Yarn v1 sections. A partial section cannot
-// borrow a version from the following package.
+// Scan generated Cargo, uv, Poetry and Yarn v1 sections. A partial section
+// cannot borrow a version from the following package.
 func sectionPackages(s string, yarn bool) []string {
 	var entries []string
 	var name, version string
-	active := false
+	active, subtable, virtual := false, false, false
 	finish := func() bool {
 		if !active {
+			return true
+		}
+		if version == "" && virtual && name != "" {
+			name, version, virtual = "", "", false
 			return true
 		}
 		if name == "" || version == "" {
 			return false
 		}
 		entries = append(entries, name+"@"+version)
-		name, version = "", ""
+		name, version, virtual = "", "", false
 		return true
 	}
 	for raw := range strings.SplitSeq(s, "\n") {
@@ -125,19 +145,41 @@ func sectionPackages(s string, yarn bool) []string {
 			if !finish() {
 				return nil
 			}
-			active = true
-		} else if active {
+			active, subtable = true, false
+		} else if strings.HasPrefix(line, "[") {
+			subtable = true
+		} else if active && !subtable {
 			if m := lockField.FindStringSubmatch(line); m != nil {
 				if m[1] == "name" {
 					name = m[2]
 				} else {
 					version = m[2]
 				}
+			} else if virtualSource.MatchString(line) {
+				virtual = true
 			}
 		}
 	}
 	if !finish() {
 		return nil
+	}
+	return entries
+}
+
+var goSumLine = regexp.MustCompile(`^([A-Za-z0-9._~!/+-]+[./][A-Za-z0-9._~!/+-]+) (v[^\s/]+)(?:/go\.mod)? h1:[A-Za-z0-9+/]{43}=$`)
+
+func goSumPackages(s string) []string {
+	var entries []string
+	for raw := range strings.SplitSeq(s, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		m := goSumLine.FindStringSubmatch(line)
+		if m == nil {
+			return nil
+		}
+		entries = append(entries, m[1]+"@"+m[2])
 	}
 	return entries
 }
