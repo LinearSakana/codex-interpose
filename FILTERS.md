@@ -74,6 +74,7 @@ go test ./...
 | --- | --- | --- |
 | `// interpose:minify` | `minify_json` | 关 |
 | `// interpose:json` | `base64_elide` → `minify_json` → `toon` | 改写时 |
+| `// interpose:lockfile` | `lockfile` | 改写时 |
 
 ### 默认内置路由
 
@@ -83,6 +84,7 @@ go test ./...
 | `diagnostics` | `failed == true` | 保留失败上下文，仅执行 `ansi` 与 `mojibake` | 关 |
 | `catalog` | `ALL_TOOLS` 直接导出且 `>= 4,096 B` | 核对目录结构后保留名称列表（`catalog`） | 改写时 |
 | `search` | 源码含 rg / grep 命令且文本含行号 | 解包后仅 `grep_group`，避免通用策略改写命中内容 | 关 |
+| `lock-read` | 源码含对应锁文件名且正文有格式标志，至少 1024 B | 解包后按格式提取 `lockfile` | 改写时 |
 | `large` | `>= 24,001 B` 的普通结果 | 依次执行 `envelope`、`repeat`、`ansi`、`progress`、`dedup`、`mojibake`、`inline_data`、`base64_elide`、`hash`、`shared`，默认不强制裁剪 | 改写时 |
 | `inline-data` | `>= 1,024 B` 且含大段 base64 data URI | 执行 `envelope`、`ansi`、`inline_data` | 改写时 |
 | `blobs` | 长编码串候选，至少 1024 B | 常规文本链加 `progress`、`base64_elide` | 改写时 |
@@ -111,6 +113,7 @@ go test ./...
 | `minify_json` | 对完整对象或数组仅清除 JSON 语法空白 | 保留键顺序、重复键、数字原文和字符串转义 |
 | `toon` | 等列的扁平对象数组转为 TOON 表格，按首行列顺序输出 | 至少两行，键为简单标识符，无重复键，须短于紧凑 JSON，须缓存 |
 | `base64_elide` | 折叠至少 1024 字符的标准 base64，标明解码字节数 | 严格解码，排除纯数字、十六进制与缺少大小写或数字的串，JSON 仅在显式 json 模式处理，须缓存 |
+| `lockfile` | 将 npm v1–3、Cargo、pnpm 的 `packages` 段和 Yarn v1 锁文件整理为排序去重的 `name@version` 清单 | 省略依赖边、源和校验值，仅支持常见生成格式，未提取到版本时跳过，须缓存 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。

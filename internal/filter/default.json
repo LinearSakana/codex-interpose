@@ -32,6 +32,13 @@
       "filters": ["envelope", "base64_elide", "minify_json", "toon"]
     },
     {
+      "name": "lockfile",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:lockfile\\s*$" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "lockfile"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
@@ -43,6 +50,13 @@
       "when": { "source": "\\b(?:rg|grep)(?:\\.exe)?\\s", "text": ":[1-9][0-9]*:" },
       "action": "filter",
       "filters": ["envelope", "grep_group"]
+    },
+    {
+      "name": "lock-read",
+      "when": { "source": "(?i)\\b(?:package-lock\\.json|Cargo\\.lock|pnpm-lock\\.yaml|yarn\\.lock)\\b", "min_bytes": 1024, "text": "lockfileVersion|\\[\\[package\\]\\]|yarn lockfile v1" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "lockfile"]
     },
     {
       "name": "large",
