@@ -86,6 +86,7 @@ go test ./...
 | `// interpose:build` | `ansi` → `progress` → `build_noise` | 改写时 |
 | `// interpose:logs` | `ansi` → `log_group` → `dedup` | 改写时 |
 | `// interpose:lint` | `ansi` → `lint_group` | 改写时 |
+| `// interpose:diff` | `diff_context` | 改写时 |
 
 ### 默认内置路由
 
@@ -141,6 +142,7 @@ go test ./...
 | `build_noise` | 压缩连续的编译、检查、依赖下载、目录切换等进度行 | 仅处理识别出的格式，保留首尾和诊断，须缓存 |
 | `log_group` | 聚合仅时间戳不同的连续同级日志，保留首尾时间和中间条数 | 保留不同的 ID、数值、路径与堆栈顺序，须缓存 |
 | `lint_group` | 连续相同的 lint / 编译诊断共用消息并列出每个文件位置 | 保留严重级别、规则号、行列及其他文本，仅处理成功路由，须缓存 |
+| `diff_context` | 显式预览统一 diff，连续超过六行的未改动上下文只保留两端各两行 | 校验区块行数，保留文件头、区块头和全部增删行，预览不能直接应用，须缓存 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。
