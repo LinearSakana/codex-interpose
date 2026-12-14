@@ -60,6 +60,13 @@
       "filters": ["envelope", "rle"]
     },
     {
+      "name": "cap",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:cap\\s*$" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "ansi", "progress", "dedup", "inline_data", "base64_elide", "cap"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
