@@ -83,8 +83,11 @@ func TestAutoFreeAndProtected(t *testing.T) {
 	if !slices.Equal(got, protected) || len(r.Cache) > 0 {
 		t.Fatal(r.Steps)
 	}
-	got, r = e.Process(m, []string{"before\n" + html + "\nafter", "# Heading\n<!--" + strings.Repeat("noise", 120) + "-->\nbody"})
-	if len(r.Cache) != 1 || !strings.Contains(got[0], "before\n# Keep\nafter") || strings.Contains(got[1], "noise") {
+	partialHTML := "HTTP/1.1 200 OK\n\n<!DOCTYPE html><html><body><h1>Cut</h1><script>" + strings.Repeat("hidden();", 200)
+	fragmentHTML := "<div><h1>Frag</h1><p>ok</p><script>" + strings.Repeat("hidden();", 200) + "</script></div>"
+	metaMD := "---\ntitle: Doc\n---\n\n# Heading\n<!--" + strings.Repeat("noise", 120) + "-->\nbody"
+	got, r = e.Process(m, []string{"before\n" + html + "\nafter", metaMD, partialHTML, fragmentHTML})
+	if len(r.Cache) != 1 || !strings.Contains(got[0], "before\n# Keep\nafter") || strings.Contains(got[1], "noise") || !strings.Contains(got[2], "HTTP/1.1 200 OK\n\n# Cut") || strings.Contains(got[2], "hidden") || !strings.Contains(got[3], "# Frag") || strings.Contains(got[3], "hidden") {
 		t.Fatal(got, r.Steps)
 	}
 	m.Source = "// interpose:minify"

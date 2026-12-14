@@ -12,6 +12,7 @@ var (
 	diffStart = regexp.MustCompile(`(?m)^(?:diff --git |@@ -[0-9]|--- [^\n]*\n\+\+\+ )`)
 	document  = regexp.MustCompile(`(?ims)\A[ \t]*(?:<!doctype html[^>]*>\s*)?<html\b[^>]*>.*?</html>[ \t]*\r?$`)
 	markdown  = regexp.MustCompile(`(?m)^#{1,6} \S`)
+	htmlBlock = regexp.MustCompile(`(?i)^[ \t]*<(?:!doctype\s+html|html|head|body|main|article|section|div|header|footer|nav|table|ul|ol|p|h[1-6]|form)\b`)
 )
 
 var (
@@ -132,7 +133,10 @@ func Auto(m Meta, s string, run Run, summary Func) string {
 	}
 	if len(s) >= 512 && slices.ContainsFunc(m.Tools, webTool.MatchString) {
 		if v := apply("web_md", s); v != s {
-			return v
+			return run("md_slim", v, each(func(m Meta, v string) (string, string) {
+				m.Tools = nil
+				return slimMarkdown(m, v)
+			}))
 		}
 	}
 	if len(s) > 8<<20 {
@@ -149,18 +153,32 @@ func Auto(m Meta, s string, run Run, summary Func) string {
 		return apply("toon", apply("minify_json", s))
 	}
 	// Pretty JSON can trip the source heuristic solely on closing braces.
-	first, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	trimmed := strings.TrimSpace(s)
+	first, _, _ := strings.Cut(trimmed, "\n")
 	source := kind == "source code" && !htmlStart.MatchString(first) && (sourceHeader.MatchString(first) || codeKeyword.MatchString(s))
+	if !source && !diffStart.MatchString(s) && len(s) >= 512 && htmlBlock.MatchString(first) {
+		if v := run("web_md", s, each(func(m Meta, v string) (string, string) {
+			m.Tools = nil
+			return webMarkdown(m, v)
+		})); v != s {
+			return run("md_slim", v, each(func(m Meta, v string) (string, string) {
+				m.Tools = nil
+				return slimMarkdown(m, v)
+			}))
+		}
+	}
+	// A grep hit may contain fence delimiters or Markdown headings in matched text.
+	rawFirst, _, _ := strings.Cut(s, "\n")
+	isGrep := matchLine.MatchString(rawFirst) && grepHit.MatchString(rawFirst) && !lintLine.MatchString(strings.TrimSuffix(rawFirst, "\r"))
 	// Avoid stripping comments inside a search match or a JSON value.
-	if !source && !diffStart.MatchString(s) && (markdown.MatchString(first) || badge.MatchString(first) || slices.ContainsFunc(m.Tools, webTool.MatchString)) {
+	preview := head(trimmed, 2048)
+	if !source && !isGrep && !diffStart.MatchString(s) && (markdown.MatchString(preview) || badge.MatchString(preview) || slices.ContainsFunc(m.Tools, webTool.MatchString)) {
 		s = run("md_slim", s, each(func(m Meta, v string) (string, string) {
 			m.Tools = nil
 			return slimMarkdown(m, v)
 		}))
 	}
-	// A grep hit may contain fence delimiters in the matched text.
-	first, _, _ = strings.Cut(s, "\n")
-	if !source && matchLine.MatchString(first) && grepHit.MatchString(first) && !lintLine.MatchString(strings.TrimSuffix(first, "\r")) {
+	if !source && isGrep {
 		if v := apply("grep_group", s); v != s {
 			return v
 		}
@@ -235,18 +253,29 @@ func compose(s string, source bool, run Run) string {
 			n = span
 		case !source && strings.HasPrefix(strings.TrimSpace(body), "<") && budget >= len(rest) && htmlStart.MatchString(body):
 			loc := document.FindStringIndex(rest)
-			if loc == nil {
+			span := 0
+			if loc != nil {
+				span = loc[1]
+			} else if len(rest) >= 512 {
+				span = len(rest)
+			}
+			if span == 0 {
 				budget -= len(rest)
 				i += n
 				continue
 			}
-			n = loc[1]
-			raw := strings.TrimSuffix(rest[:n], "\r")
+			raw := strings.TrimSuffix(rest[:span], "\r")
 			out = run("web_md", raw, each(func(m Meta, v string) (string, string) {
 				// A complete document has its own boundaries even in a multi-tool cell.
 				m.Tools = nil
 				return webMarkdown(m, v)
-			})) + rest[len(raw):n]
+			})) + rest[len(raw):span]
+			if out == rest[:span] {
+				budget -= len(rest)
+				i += n
+				continue
+			}
+			n = span
 		case !source && budget >= len(rest) && jsonStart.MatchString(body):
 			d := json.NewDecoder(strings.NewReader(rest))
 			var raw json.RawMessage
