@@ -300,3 +300,26 @@ python scripts/check_replay.py scratch/live_codex_20261214_trace.jsonl $out
 相对两个基线分别有 61、57 次输出变短，均无变长。68 次白名单或诊断的解码结果与 f08 一致。两次乱码提示使输出比原始输入多 59 B 和 108 B，两个基线亦如此。两份缓存均核对长度、摘要及原始帧内容。live 快照另通过 `scripts/check_replay.py` 的 610 帧和 99 次工具关联校验。
 
 实际回放中出现了同次返回的 `file_group` 与 `grep_group`、`dedup` 与 `grep_group`、`test_summary` 与 `progress`。这五条 Tape 未触发的 diff、重复时间戳日志、lint、HTML 和 Markdown 预览由 [auto_test.go](internal/filter/auto_test.go) 的构造样例验证。结果只代表上述样本。
+### 2026-12-14 增量回放与路由审查
+
+依次构建 `f9342cd`、`195648f`、`d93ee0e`、`976ed26`、`6783f89`、`fbb2a65`，另用 `--rules off` 获取原始输出。沿用上表的五份 Tape 和缓存路径，使用独立的 `--raw` trace，逐份执行 `scripts/check_replay.py`。按 Tape、RPC、cell 和返回顺序比较完整文本块，核对 UTF-8 字节数与 hook.after。token 使用 tiktoken 0.14.0 的 o200k_base 对每个文本块分别调用 encode_ordinary，含恢复提示，不含协议或其他上下文开销。请勿提交原始 trace。
+
+| Tape | 原始 token | 过滤后 token | 过滤后 B |
+| --- | ---: | ---: | ---: |
+| real_base64_124calls | 55,742 | 40,186 | 121,172 |
+| real_search_files_24calls | 37,181 | 32,912 | 129,267 |
+| real_test_progress_28calls | 19,393 | 15,603 | 54,525 |
+| real_dedup_long_102calls | 77,863 | 66,616 | 220,731 |
+| live_codex_20261214 | 89,246 | 88,227 | 303,038 |
+| 合计 | 279,425 | 243,544 | 828,733 |
+
+六个启用过滤的版本返回文本逐块相同。每版校验 2,561 帧、372 次工具关联和 356 次返回，157 次改写，两份缓存原文通过校验。相对关闭过滤，整体节省 79,917 B 和 35,881 token（12.84%）。四个新增提交在此样本的增量均为零，不能据此估算它们在其他工作负载中的平均收益。
+
+#### 定向样例与待处理问题
+
+另用各版本的 Engine.Process 处理单块成功的 exec_command outcome，缓存根为 `../probe-cache`，会话为 `probe`。以下为构造样例的相邻版本对比，哈希和路径会影响提示的 token 数。
+
+- `195648f` 支持源码独占一行的 `# interpose:pass`。匹配对象为 Execute 源码，JS 模板字面量中独占一行的示例也会触发白名单，而 cmd 字符串中转义的换行无法触发。需要明确指令作用范围。
+- `d93ee0e` 在 50 行连续编号、竖线分隔、正文相同的样例中，由 shared 的 262 token 降至 rle 的 81。行号范围和缓存均保留。自动扫描要求连续至少五行，其中相同正文至少三行才折叠。
+- `976ed26` 在 50 个 name/version 包的 uv 样例中从 910 降至 518 token，50 行 go.sum 从 1,000 降至 671。TOML 解析忽略不认识的尾行，追加独立的 `FAIL build failed` 后，摘要仍接管整块，状态行消失。优先限制接管范围或拒绝混杂输出。go.sum 已逐行校验。
+- `6783f89` 在 div 内的 50 个带不同序号的段落上从 408 降至 262 token。尾部加未闭合的 script，再接独立的 `FAIL build failed`，状态行会被当成脚本丢弃。应为截断 HTML 限定边界。带元信息、标题和重复注释的 Markdown 从 574 B 降到 177 B，token 却从 70 增至 71。当前收益门槛只比较字节和码点。
