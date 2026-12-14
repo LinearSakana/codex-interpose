@@ -19,6 +19,12 @@
       "filters": ["ansi", "mojibake"]
     },
     {
+      "name": "minify",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:minify\\s*$" },
+      "action": "filter",
+      "filters": ["envelope", "minify_json"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
