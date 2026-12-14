@@ -73,6 +73,7 @@ go test ./...
 | `raw` | `stage == "raw"` | 透传，保留 JS 所需的完整工具返回 | 关 |
 | `diagnostics` | `failed == true` | 保留失败上下文，仅执行 `ansi` 与 `mojibake` | 关 |
 | `catalog` | `ALL_TOOLS` 直接导出且 `>= 4,096 B` | 核对目录结构后保留名称列表（`catalog`） | 改写时 |
+| `search` | 源码含 rg / grep 命令且文本含行号 | 解包后仅 `grep_group`，避免通用策略改写命中内容 | 关 |
 | `large` | `>= 24,001 B` 的普通结果 | 依次执行 `envelope`、`repeat`、`ansi`、`progress`、`dedup`、`mojibake`、`inline_data`、`hash`、`shared`，默认不强制裁剪 | 改写时 |
 | `inline-data` | `>= 1,024 B` 且含大段 base64 data URI | 执行 `envelope`、`ansi`、`inline_data` | 改写时 |
 | `short-summary` | 匹配成功的 summary 更新 | 解包后以 `shorten_summary` 缩短固定确认语 | 关 |
@@ -96,6 +97,7 @@ go test ./...
 | `shared` | 在同一文本块内逐行对照未改写的前两行与后两行，折叠长度 `>= shared_chars`（默认 18）的共同子串 | 允许多个不对齐共同子串；跳过行长超 `4,096 B` 的窗口；跳过含长十六进制串的文本块以避免重复折叠 |
 | `progress` | 折叠 Shell 同行回车重绘，保留最后一个非空帧 | 保留 CRLF，须缓存，提示抵消收益时回退 |
 | `dedup` | 连续至少三行完全相同时保留一行并标出总次数 `[xN]` | 跳过空白行、缩进不同的行和无收益的短串 |
+| `grep_group` | 按连续文件名分组 `path:行号:内容`，支持 Windows 盘符 | 保持出现顺序、空匹配、列号与缩进，混入上下文行则整块跳过 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。

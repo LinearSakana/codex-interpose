@@ -26,6 +26,12 @@
       "filters": ["catalog"]
     },
     {
+      "name": "search",
+      "when": { "source": "\\b(?:rg|grep)(?:\\.exe)?\\s", "text": ":[1-9][0-9]*:" },
+      "action": "filter",
+      "filters": ["envelope", "grep_group"]
+    },
+    {
       "name": "large",
       "when": { "min_bytes": 24001 },
       "action": "filter",
