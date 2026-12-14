@@ -180,9 +180,6 @@ func compose(s string, source bool, run Run) string {
 		if source || v == "" {
 			return v
 		}
-		if len(v) >= 8192 {
-			v = apply("repeat", v)
-		}
 		if strings.Contains(v, "\r") {
 			v = apply("progress", v)
 		}
@@ -191,6 +188,7 @@ func compose(s string, source bool, run Run) string {
 		if len(v) >= 1024 {
 			v = apply("inline_data", v)
 			v = apply("base64_elide", v)
+			v = apply("repeat", v)
 		}
 		return apply("shared", apply("hash", v))
 	}
