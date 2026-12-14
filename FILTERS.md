@@ -123,7 +123,7 @@ go test ./...
 | `ansi` | 清理真实 ESC（`\x1b`）引入的 SGR 样式序列 | 保留非样式 CSI 序列与字面转义文本 |
 | `mojibake` | 保守反解少数明显的 UTF-8 误读并附带提示；将 `�` 与 `锟斤拷` 标注为字符丢失 | 不推测混合片段原字，保护转义对照样本 |
 | `catalog` | 识别直接的 `text(ALL_TOOLS)`、`JSON.stringify(ALL_TOOLS, ...)` 或 `ALL_TOOLS.map(t => JSON.stringify(t))` JSONL 导出（允许一行短标题）并压缩为名称列表 | 仅接受由 `name`、`description` 组成且名称唯一的非空目录；需要详细描述时可按名查询或使用白名单 |
-| `repeat` | 对 `>= 8,192 B` 的整行逐字节验证周期（周期上限 `128 B`），折叠为重复单元、次数、原长度与行尾 | 默认仅在 `large` 路由启用 |
+| `repeat` | 对 `>= 8,192 B` 的整行逐字节验证周期（周期上限 `128 B`），折叠为重复单元、次数、原长度与行尾 | 自动模式按普通文本段识别，须缓存 |
 | `inline_data` | 校验内嵌 base64 data URI 编码，折叠为类型、大小与缓存切片提示 | 仅做编码合法性校验，不验证媒体是否可解码 |
 | `hash` | 在单个文本块内保留长十六进制串的首次完整值，后续相同值缩略为前 10 位 + 后 4 位 | 仅处理 32 / 40 / 64 / 96 / 128 位十六进制串，跳过纯数字、孤立值及缩写冲突 |
 | `shared` | 在同一文本块内逐行对照未改写的前两行与后两行，折叠长度 `>= shared_chars`（默认 18）的共同子串 | 允许多个不对齐共同子串；跳过行长超 `4,096 B` 的窗口；窗口含长十六进制串或 `hash` 缩写时跳过，其他窗口继续处理 |
@@ -283,3 +283,20 @@ go run ./cmd/codex-interpose interpose-replay --tape $tape --rules off --json
 go run ./cmd/codex-interpose interpose-replay --tape $tape --trace-log $out --json
 python scripts/check_replay.py scratch/live_codex_20261214_trace.jsonl $out
 ```
+
+### 2026-12-14 分块路由回放
+
+分别构建 `cb72aa6`、`f08a2c6` 和分块版本，使用相同的 `--cache-dir scratch/routebench/cache` 和独立 trace。以下是 `host->core` 的 outcome 文本字节数，含恢复提示。按 cell、RPC 和原始大小匹配各次返回。缓存路径长度会影响绝对数字。
+
+| Tape（省略 .tape.jsonl） | 返回数 | 原始 B | cb72aa6 B | f08a2c6 B | 分块 B | 较 cb 净省 B | 较 f08 净省 B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| real_base64_124calls | 124 | 150070 | 142243 | 122548 | 121233 | 21010 | 1315 |
+| real_search_files_24calls | 24 | 138980 | 133455 | 130650 | 129267 | 4188 | 1383 |
+| real_test_progress_28calls | 28 | 65925 | 61062 | 60106 | 55309 | 5753 | 4797 |
+| real_dedup_long_102calls | 102 | 245585 | 235727 | 233775 | 224623 | 11104 | 9152 |
+| live_codex_20261214 | 78 | 308090 | 306491 | 306491 | 303829 | 2662 | 2662 |
+| 合计 | 356 | 908650 | 878978 | 853570 | 834261 | 44717 | 19309 |
+
+相对两个基线分别有 61、57 次输出变短，均无变长。68 次白名单或诊断的解码结果与 f08 一致。两次乱码提示使输出比原始输入多 59 B 和 108 B，两个基线亦如此。两份缓存均核对长度、摘要及原始帧内容。live 快照另通过 `scripts/check_replay.py` 的 610 帧和 99 次工具关联校验。
+
+实际回放中出现了同次返回的 `file_group` 与 `grep_group`、`dedup` 与 `grep_group`、`test_summary` 与 `progress`。这五条 Tape 未触发的 diff、重复时间戳日志、lint、HTML 和 Markdown 预览由 [auto_test.go](internal/filter/auto_test.go) 的构造样例验证。结果只代表上述样本。
