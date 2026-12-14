@@ -1,9 +1,9 @@
 package hook
 
 import (
-	"encoding/json"
+	"codex-interpose/internal/persist"
 	"fmt"
-	"os"
+
 	"path/filepath"
 
 	"codex-interpose/internal/filter"
@@ -18,16 +18,7 @@ func indexCached(dir string, ev TraceEvent) error {
 	ev.Hook = &d
 	ev.Decoded = nil
 	ev.RawBase64 = ""
-	f, err := os.OpenFile(filepath.Join(dir, "trajectory.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	err = json.NewEncoder(f).Encode(ev)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
+	return persist.Append(filepath.Join(dir, "trajectory.jsonl"), ev)
 }
 
 // The ordinary diagnostic trace is not a second copy of the cache/tape.

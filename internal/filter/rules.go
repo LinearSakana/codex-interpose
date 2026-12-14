@@ -16,6 +16,8 @@ import (
 	"strings"
 
 	"codex-interpose/internal/filter/strategy"
+	"codex-interpose/internal/persist"
+	"time"
 )
 
 //go:embed default.json
@@ -135,7 +137,7 @@ func parse(data []byte, files map[string][]byte) (*rules, error) {
 		return nil, fmt.Errorf("expected version 1, limit_bytes >= 512, shared_chars in [10,1024]")
 	}
 	extra, _ := json.Marshal(files)
-	r.revision = digest(string(data) + string(extra))[:12]
+	r.revision = persist.Digest(string(data) + string(extra))[:12]
 	r.transforms = strategy.Builtins()
 	for id, raw := range files {
 		var def replacement
@@ -244,7 +246,12 @@ func Open(mode, cacheDir string) *Engine {
 	case "off":
 		return nil
 	case "", "builtin":
-		return &Engine{active: compiled, cacheDir: cacheDir}
+		const retentionDays = 0
+		e := &Engine{active: compiled, cacheDir: cacheDir}
+		if err := persist.Prune(cacheDir, retentionDays, time.Now()); err != nil {
+			e.warning = err.Error()
+		}
+		return e
 	default:
 		return &Engine{warning: "external rules are no longer loaded; rebuild with internal/filter/default.json and default.d"}
 	}

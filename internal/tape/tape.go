@@ -9,13 +9,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"codex-interpose/internal/persist"
 	"codex-interpose/internal/proto"
 )
 
@@ -89,19 +90,14 @@ type CapturedFrame struct {
 // Recorder writes lossless Host<->Core gRPC events to a JSONL tape file.
 type Recorder struct {
 	mu      sync.Mutex
-	file    *os.File
+	file    *persist.Journal
 	start   time.Time
-	seq     atomic.Int64
+	seq     int64
 	streams atomic.Int64
 }
 
 func NewRecorder(path string) (*Recorder, error) {
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("create tape dir %s: %w", dir, err)
-		}
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	f, err := persist.Open(path, true)
 	if err != nil {
 		return nil, fmt.Errorf("open tape %s: %w", path, err)
 	}
@@ -153,32 +149,18 @@ func (r *Recorder) write(ev Event) {
 	if r == nil {
 		return
 	}
-	ev.Seq = r.seq.Add(1)
-	ev.OffsetMs = time.Since(r.start).Milliseconds()
-	b, err := json.Marshal(ev)
-	if err != nil {
-		return
-	}
 	r.mu.Lock()
-	if r.file != nil {
-		_, _ = r.file.Write(b)
-		_, _ = r.file.Write([]byte("\n"))
-	}
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	r.seq++
+	ev.Seq = r.seq
+	ev.OffsetMs = time.Since(r.start).Milliseconds()
+	_ = r.file.Write(ev)
 }
-
 func (r *Recorder) Close() error {
 	if r == nil {
 		return nil
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.file == nil {
-		return nil
-	}
-	err := r.file.Close()
-	r.file = nil
-	return err
+	return r.file.Close()
 }
 
 // Load reads a JSONL tape file and reconstructs all streams in causal order.
@@ -279,23 +261,16 @@ func Load(path string) (*Tape, error) {
 
 // DumpCaptured writes captured frames as JSONL to path.
 func DumpCaptured(path string, frames []CapturedFrame) error {
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-	}
-	f, err := os.Create(path)
+	j, err := persist.Open(path, true)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	enc := json.NewEncoder(f)
 	for _, fr := range frames {
-		if err := enc.Encode(fr); err != nil {
-			return err
+		if j.Write(fr) != nil {
+			break
 		}
 	}
-	return nil
+	return j.Close()
 }
 
 // DecodeSummary decodes known CodeModeHost frames into a human-readable struct for inspection.

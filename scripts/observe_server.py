@@ -64,7 +64,7 @@ def make_handler(trace_file: Path, cache_dir: Path | None = None):
 
             if path.startswith("/api/cache/"):
                 key = path.removeprefix("/api/cache/")
-                if not re.fullmatch(r"[0-9a-f]{32}/[0-9a-f]{64}\.(txt|json)", key):
+                if not re.fullmatch(r"(?:[0-9a-f]{32}/[0-9a-f]{64}|[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9a-f]{32}/[0-9a-f]{24})\.(txt|json)", key):
                     self._send_bytes(HTTPStatus.NOT_FOUND, "text/plain", b"Invalid cache key")
                     return
                 try:

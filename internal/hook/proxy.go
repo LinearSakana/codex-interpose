@@ -2,11 +2,11 @@ package hook
 
 import (
 	"bufio"
+	"codex-interpose/internal/persist"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -72,7 +72,7 @@ type Proxy struct {
 	recorder    *tape.Recorder
 
 	logMu     sync.Mutex
-	logFile   *os.File
+	logFile   *persist.Journal
 	seq       atomic.Int64
 	streams   atomic.Int64
 	corr      correlation
@@ -89,7 +89,7 @@ func Start(opts Options) (*Proxy, error) {
 	p := &Proxy{opts: opts}
 
 	if opts.TraceLogPath != "" {
-		f, err := os.OpenFile(opts.TraceLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		f, err := persist.Open(opts.TraceLogPath, false)
 		if err != nil {
 			return nil, fmt.Errorf("open trace log %s: %w", opts.TraceLogPath, err)
 		}
@@ -207,7 +207,7 @@ func (p *Proxy) emitTrace(ev TraceEvent) {
 	ev.Seq = p.seq.Add(1)
 	ev.PID = os.Getpid()
 	if ev.Hook != nil && ev.Hook.Cache != "" {
-		dir := p.opts.Filter.SessionDir(ev.Session)
+		dir := p.opts.Filter.CacheDir(ev.Hook.Cache)
 		if err := indexCached(dir, ev); err != nil {
 			ev.Hook.Warning = strings.TrimSpace(ev.Hook.Warning + " cache index: " + err.Error())
 		}
@@ -215,11 +215,7 @@ func (p *Proxy) emitTrace(ev TraceEvent) {
 	if p.logFile == nil {
 		return
 	}
-	b, err := json.Marshal(ev)
-	if err != nil {
-		return
-	}
-	_, _ = p.logFile.Write(append(b, '\n'))
+	_ = p.logFile.Write(ev)
 }
 
 func (p *Proxy) newHandler(client *http.Client) http.Handler {

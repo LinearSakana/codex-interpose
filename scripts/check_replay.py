@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import json
 from collections import Counter, defaultdict, deque
 from pathlib import Path
@@ -74,9 +75,10 @@ def check(snapshot: Path, replay: Path, cache: Path):
         if h.get("cache"):
             folder = hashlib.sha256(sid.encode()).hexdigest()[:32]
             file = (cache / h["cache"]).resolve()
-            require(file.parent == cache.resolve() / folder, tag + " cache outside session")
+            key = file.relative_to(cache.resolve()).as_posix()
+            require(re.fullmatch(rf"(?:{folder}/[a-f0-9]{{64}}|\d{{4}}-\d{{2}}-\d{{2}}/{folder}/[a-f0-9]{{24}})\.(txt|json)", key), tag + " cache outside session")
             data = file.read_bytes()
-            require(hashlib.sha256(data).hexdigest() == file.stem, tag + " cache hash mismatch")
+            require(hashlib.sha256(data).hexdigest()[:len(file.stem)] == file.stem, tag + " cache hash mismatch")
             recovered = json.loads(data) if file.suffix == ".json" else [data.decode()]
             require(recovered == texts, tag + " cached original differs")
             cached += 1

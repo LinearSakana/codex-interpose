@@ -755,7 +755,7 @@
             }
             btn.disabled = true;
             try {
-              if (!/^[a-f0-9]{32}\/[a-f0-9]{64}\.(txt|json)$/.test(h.cache)) throw Error();
+              if (!/^(?:[a-f0-9]{32}\/[a-f0-9]{64}|\d{4}-\d{2}-\d{2}\/[a-f0-9]{32}\/[a-f0-9]{24})\.(txt|json)$/.test(h.cache)) throw Error();
               const response = await fetch("/api/cache/" + h.cache);
               if (!response.ok) throw Error();
               pre.textContent = await response.text();

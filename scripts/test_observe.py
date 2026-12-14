@@ -39,6 +39,13 @@ class ObserverTests(unittest.TestCase):
             self.assertEqual(res.status, 404)
             res.read()
 
+    def test_daily_cache(self):
+        file = self.root / "2026-12-14" / ("a" * 32) / ("b" * 24 + ".json")
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"[]")
+        self.conn.request("GET", "/api/cache/" + file.relative_to(self.root).as_posix())
+        self.assertEqual(self.conn.getresponse().read(), b"[]")
+
     def test_sse_resume_uses_byte_offsets(self):
         first = '{"seq":1,"text":"中文"}\r\n'.encode()
         second = b'{"seq":2}\n'
