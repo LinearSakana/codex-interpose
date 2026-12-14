@@ -119,7 +119,7 @@ go run ./cmd/codex-interpose interpose-replay --tape scratch/demo.tape.jsonl --r
 | `envelope` | 解包可完整识别的成功 Shell、MCP 文本和 `Promise.allSettled` fulfilled 批次 | 运行中保留 `session_id`，空输出保留状态；遇到未知字段、混合媒体或 `rejected` 项时阻止解包 |
 | `ansi` | 清理真实 ESC（`\x1b`）引入的 SGR 样式序列 | 保留非样式 CSI 序列与字面转义文本 |
 | `mojibake` | 保守反解少数明显的 UTF-8 误读并附带提示；将 `�` 与 `锟斤拷` 标注为字符丢失 | 不推测混合片段原字，保护转义对照样本 |
-| `catalog` | 识别直接的 `text(ALL_TOOLS)` 或 `JSON.stringify(ALL_TOOLS, ...)`（允许一行短标题）并压缩为名称列表 | 仅接受由 `name`、`description` 组成且名称唯一的非空目录；需要详细描述时可按名查询或使用白名单 |
+| `catalog` | 识别直接的 `text(ALL_TOOLS)`、`JSON.stringify(ALL_TOOLS, ...)` 或 `ALL_TOOLS.map(t => JSON.stringify(t))` JSONL 导出（允许一行短标题）并压缩为名称列表 | 仅接受由 `name`、`description` 组成且名称唯一的非空目录；需要详细描述时可按名查询或使用白名单 |
 | `repeat` | 对 `>= 8,192 B` 的整行逐字节验证周期（周期上限 `128 B`），折叠为重复单元、次数、原长度与行尾 | 默认仅在 `large` 路由启用 |
 | `inline_data` | 校验内嵌 base64 data URI 编码，折叠为类型、大小与缓存切片提示 | 仅做编码合法性校验，不验证媒体是否可解码 |
 | `hash` | 在单个文本块内保留长十六进制串的首次完整值，后续相同值缩略为前 10 位 + 后 4 位 | 仅处理 32 / 40 / 64 / 96 / 128 位十六进制串，跳过纯数字、孤立值及缩写冲突 |
@@ -237,11 +237,3 @@ go run ./cmd/codex-interpose interpose-replay --tape $tape --rules off --json
 go run ./cmd/codex-interpose interpose-replay --tape $tape --trace-log $out --json
 python scripts/check_replay.py scratch/live_codex_20261214_trace.jsonl $out
 ```
-
-如需验证预览审计样本，可将环境变量 `INTERPOSE_TEST_AUDIT` 设为本地 `scratch/audit_summary.json` 的绝对路径后运行：
-
-```powershell
-go test -v -run TestAuditPreviewsMockHost ./internal/hook
-```
-
-该测试仅回放样本中已有的输出预览，不会重建被截断的 JSON、命令或工具参数。

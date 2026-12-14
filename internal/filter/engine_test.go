@@ -83,6 +83,49 @@ func TestCacheIsolationAndBudget(t *testing.T) {
 	if !slices.Equal(out, in) || r.Error == "" || r.After != r.Before || r.Cache != "" {
 		t.Fatal("cache failure not rolled back")
 	}
+	for _, id := range []string{"limit", "inline_data", "catalog", "repeat"} {
+		rule := `{"version":1,"routes":[{"name":"test","action":"filter","filters":["` + id + `"]}]}`
+		if _, err := parse([]byte(rule), nil); err == nil {
+			t.Fatal("missing cache requirement:", id)
+		}
+	}
+}
+
+func TestDefaultProtectionAndRepeat(t *testing.T) {
+	root := t.TempDir()
+	e := Open("builtin", root)
+	m := Meta{Stage: "outcome", Session: "a", RPC: "Execute"}
+	uri := "data:image/png;base64," + strings.Repeat("A", 5000)
+	periodic := strings.Repeat("0123456789ABCDEF", 3000)
+	for _, s := range []string{
+		"package main\n" + periodic + "\n" + uri,
+		"diff --git a/x b/x\n" + periodic,
+		"TEST\n{\"image\":\"" + uri + "\"}",
+		uri + "=invalid",
+	} {
+		if out, r := e.Process(m, []string{s}); out[0] != s || r.Cache != "" || r.Error != "" {
+			t.Fatalf("protected content altered: %.40s %+v", s, r)
+		}
+	}
+	in := []string{"head\n" + periodic + "\r\nmid\n" + strings.Repeat("Q", 9000) + "\nend", "untouched"}
+	out, r := e.Process(m, in)
+	if !strings.Contains(out[0], "× 3000") || !strings.Contains(out[0], "× 9000") || out[1] != in[1] || r.Cache == "" {
+		t.Fatal(r)
+	}
+	file := filepath.Join(root, filepath.FromSlash(r.Cache))
+	orig, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, make([]byte, len(orig)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, r = e.Process(m, in); r.Error != "" {
+		t.Fatal(r)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != string(orig) {
+		t.Fatal("corrupted cache not repaired")
+	}
 }
 func TestCustomFilesAndReload(t *testing.T) {
 	dir := t.TempDir()
