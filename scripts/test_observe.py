@@ -24,7 +24,7 @@ class ObserverTests(unittest.TestCase):
         self.addCleanup(self.conn.close)
 
     def test_cache_is_text_and_scoped(self):
-        session, name = "2026-12-14/" + "a" * 32, "b" * 24 + ".txt"
+        session, name = "2026-12-14/" + "a" * 8, "b" * 16 + ".txt"
         file = self.root / session / name
         file.parent.mkdir(parents=True)
         file.write_bytes(b"<script>alert(1)</script>")
@@ -40,7 +40,7 @@ class ObserverTests(unittest.TestCase):
             res.read()
 
     def test_daily_cache(self):
-        file = self.root / "2026-12-14" / ("a" * 32) / ("b" * 24 + ".json")
+        file = self.root / "2026-12-14" / ("a" * 8) / ("b" * 16 + ".json")
         file.parent.mkdir(parents=True)
         file.write_bytes(b"[]")
         self.conn.request("GET", "/api/cache/" + file.relative_to(self.root).as_posix())

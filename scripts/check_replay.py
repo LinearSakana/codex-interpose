@@ -74,10 +74,10 @@ def check(snapshot: Path, replay: Path, cache: Path):
         before += h["before"]
         after += h["after"]
         for item in h.get("cache", []):
-            folder = hashlib.sha256(sid.encode()).hexdigest()[:32]
+            folder = hashlib.sha256(sid.encode()).hexdigest()[:8]
             file = (cache / item["ref"]).resolve()
             key = file.relative_to(cache.resolve()).as_posix()
-            require(re.fullmatch(rf"\d{{4}}-\d{{2}}-\d{{2}}/{folder}/[a-f0-9]{{24}}\.(txt|json)", key), tag + " cache outside session")
+            require(re.fullmatch(rf"\d{{4}}-\d{{2}}-\d{{2}}/{folder}/[a-f0-9]{{16}}\.(txt|json)", key), tag + " cache outside session")
             index = file.parent / "trajectory.jsonl"
             if index not in indexes:
                 entries = {}

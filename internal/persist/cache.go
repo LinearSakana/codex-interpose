@@ -15,7 +15,7 @@ func Digest(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:])
 }
-func SessionKey(session string) string { return Digest(session)[:32] }
+func SessionKey(session string) string { return Digest(session)[:8] }
 
 type Bucket struct{ Root, Day, Session string }
 
@@ -30,8 +30,8 @@ func (b Bucket) Dir() string {
 }
 
 // Only expire files we own. Skip legacy layouts, links and unrelated data.
-var sessionName = regexp.MustCompile("^[a-f0-9]{32}$")
-var objectName = regexp.MustCompile("^[a-f0-9]{24}[.](txt|json)$")
+var sessionName = regexp.MustCompile("^[a-f0-9]{8}$")
+var objectName = regexp.MustCompile("^[a-f0-9]{16}[.](txt|json)$")
 
 func Prune(root string, days int, now time.Time) error {
 	if days <= 0 || root == "" {
@@ -94,7 +94,7 @@ func cacheMatches(path, content string) bool {
 }
 
 func (b Bucket) Ref(content, ext string) string {
-	return b.Day + "/" + SessionKey(b.Session) + "/" + Digest(content)[:24] + ext
+	return b.Day + "/" + SessionKey(b.Session) + "/" + Digest(content)[:16] + ext
 }
 
 func (b Bucket) Save(content, ext string) (string, error) {

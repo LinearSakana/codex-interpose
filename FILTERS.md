@@ -220,7 +220,7 @@ func init() {
 ### 缓存路径与文件布局
 
 - **目录位置**：默认位于 `<trace 路径>.cache`（可通过 `CODEX_INTERPOSE_CACHE_DIR` 或 `--cache-dir` 覆盖）；`interpose-replay` 未指定 trace 时位于 `<tape 路径>.cache`。
-- **目录布局**为 `<cache_dir>/YYYY-MM-DD/<会话 SHA-256 前 32 位>/<内容 SHA-256 前 24 位>.txt|json`。使用本机日期，同日同会话复用相同内容。`trajectory.jsonl` 与文件同目录，只记录缓存命中，剔除预览、解码结果和原始帧。Trace 追加写，Tape 每次录制新建或截断。三者共用 [JSONL 写入层](internal/persist/journal.go)。
+- **目录布局**为 `<cache_dir>/YYYY-MM-DD/<会话 SHA-256 前 8 位>/<内容 SHA-256 前 16 位>.txt|json`。使用本机日期，同日同会话复用相同内容。`trajectory.jsonl` 与文件同目录，只记录缓存命中，剔除预览、解码结果和原始帧。Trace 追加写，Tape 每次录制新建或截断。三者共用 [JSONL 写入层](internal/persist/journal.go)。
 - `RetentionDays` 位于 [rules.go](internal/filter/rules.go)，默认 0，禁用扫描与清理。改为 3 后启动过滤引擎会保留今天和前两个本地日历日，清理更早日期下符合命名规则的缓存与索引，保留其他文件、Trace、Tape。
 - `hook.cache` 是文件清单。每项含相对路径 `ref` 和 `bytes`，策略接管时还会记录 `strategy` 和可选的 `metadata`。Trace 路径不变，旧单路径字段不参与分块读取。
 

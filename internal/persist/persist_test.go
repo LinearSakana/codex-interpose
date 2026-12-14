@@ -19,6 +19,9 @@ func TestRetention(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !sessionName.MatchString(SessionKey(b.Session)) || !objectName.MatchString(filepath.Base(ref)) {
+			t.Fatalf("unexpected cache layout: %s", ref)
+		}
 		index := filepath.Join(b.Dir(), "trajectory.jsonl")
 		if err := Append(index, 42); err != nil {
 			t.Fatal(err)

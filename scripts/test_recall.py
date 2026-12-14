@@ -1,7 +1,7 @@
 import unittest
 from recall import measure
 
-NAME = "a" * 24 + ".json"
+NAME = "a" * 16 + ".json"
 
 
 def request(source, sid="s"):
