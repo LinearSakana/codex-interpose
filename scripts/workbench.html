@@ -694,7 +694,7 @@
           if (h.error || h.warning || h.rollback)
             html += `<pre class="bad">${esc([h.warning, h.error, h.rollback].filter(Boolean).join("\n"))}</pre>`;
           if (h.steps?.length)
-            html += `<h3>策略执行顺序</h3><div class="steps">${h.steps.map((st) => `<div class="step ${st.changed ? "hit" : ""}"><span>${st.changed ? "✓" : "·"}</span><b>${esc(st.name)}</b><small>${esc(st.note)}</small><span>${esc(st.before)} → ${esc(st.after)} B</span></div>`).join("")}</div>`;
+            html += `<h3>${h.steps.some(st => st.hits) ? "策略汇总（按首次命中排序，字节数按策略累计，不含缓存提示）" : "策略执行顺序"}</h3><div class="steps">${h.steps.map((st) => `<div class="step ${st.changed ? "hit" : ""}"><span>${st.changed ? "✓" : "·"}</span><b>${esc(st.name)}</b><small>${st.hits > 1 ? esc(st.hits) + " 次命中" + (st.note ? "，首次为 " : "") : ""}${esc(st.note)}</small><span>${esc(st.before)} → ${esc(st.after)} B</span></div>`).join("")}</div>`;
           for (const file of Array.isArray(h.cache) ? h.cache : [])
             html += '<div class="line cache"><code>' + esc(file.strategy || "原文") + " · " + esc(file.ref) + " · " + size(file.bytes) + " " + esc(JSON.stringify(file.metadata || {})) + '</code><button data-ref="' + esc(file.ref) + '">读取缓存</button></div><pre hidden></pre>';
           if (h.input_preview)

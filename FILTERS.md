@@ -103,7 +103,7 @@ go test ./...
 | `diagnostics` | `failed == true` | 保留失败上下文，仅执行 `ansi` 与 `mojibake` | 关 |
 | `auto` | 其余 outcome | 每个文本块解包后识别格式，按子段执行策略 | 仅有损策略的净收益足够时 |
 
-自动模式的入口在 [auto.go](internal/filter/auto.go)，格式识别在 [content.go](internal/filter/strategy/content.go)。`hook.route` 是便于检索的代表性标签，如 `search`、`file-list`、`test-runs`、`shell` 或 `context`。同一结果的全部命中见 `hook.steps`，按首次命中顺序列出，每个策略合计各段的字节变化。最后追加的缓存提示计入 `hook.after`。
+自动模式的入口在 [auto.go](internal/filter/auto.go)，格式识别在 [content.go](internal/filter/strategy/content.go)。`hook.route` 是便于检索的代表性标签，如 `search`、`file-list`、`test-runs`、`shell` 或 `context`。同一结果的全部命中见 `hook.steps`，按首次命中顺序列出，每个策略合计各段的字节变化。自动模式下 `hits` 统计实际改写的次数，`note` 只描述首次改写。`step.before/after` 按策略合计收益依次推算，不能还原各段的执行时间线。最后追加的缓存提示计入 `hook.after`。
 
 - 每块独立解包。复合调用缺少 Shell 工具名时，要求六位小写十六进制 `chunk_id`、数字类型的耗时和原始 token 数，以及原有的字段白名单、退出码或运行中会话检查。
 - 完整 JSON 块达到 128 B 时尝试紧凑化和表格化。混合输出按行边界解码完整对象或数组，保留前后文字。自动 TOON 保留标量值、类型与首行字段顺序，后续行按首行对齐。需要机器可解析的 JSON 请指定 `minify`。
@@ -122,18 +122,18 @@ go test ./...
 | `envelope` | 解包可完整识别的成功 Shell、MCP 文本和 `Promise.allSettled` fulfilled 批次 | 运行中保留 `session_id`，空输出保留状态；遇到未知字段、混合媒体或 `rejected` 项时阻止解包 |
 | `ansi` | 清理真实 ESC（`\x1b`）引入的 SGR 样式序列 | 保留非样式 CSI 序列与字面转义文本 |
 | `mojibake` | 保守反解少数明显的 UTF-8 误读并附带提示；将 `�` 与 `锟斤拷` 标注为字符丢失 | 不推测混合片段原字，保护转义对照样本 |
-| `catalog` | 识别直接的 `text(ALL_TOOLS)`、`JSON.stringify(ALL_TOOLS, ...)` 或 `ALL_TOOLS.map(t => JSON.stringify(t))` JSONL 导出（允许一行短标题）并压缩为名称列表 | 仅接受由 `name`、`description` 组成且名称唯一的非空目录；需要详细描述时可按名查询或使用白名单 |
-| `repeat` | 对 `>= 8,192 B` 的整行逐字节验证周期（周期上限 `128 B`），折叠为重复单元、次数、原长度与行尾 | 自动模式按普通文本段识别，须缓存 |
+| `catalog` | 自动模式从 256 B 起识别直接的 `text(ALL_TOOLS)`、`JSON.stringify(ALL_TOOLS, ...)` 或 `ALL_TOOLS.map(t => JSON.stringify(t))` JSONL 导出（允许一行短标题）并压缩为名称列表 | 仅接受由 `name`、`description` 组成且名称唯一的非空目录；需要详细描述时可按名查询或使用白名单 |
+| `repeat` | 对 `>= 1,024 B` 的行内重复段逐字节验证周期（周期上限 `256 B`），折叠为重复单元、次数、原长度与行尾 | 自动模式按普通文本段识别，须缓存 |
 | `inline_data` | 校验内嵌 base64 data URI 编码，折叠为类型、大小与缓存切片提示 | 仅做编码合法性校验，不验证媒体是否可解码 |
 | `hash` | 在单个文本块内保留长十六进制串的首次完整值，后续相同值缩略为前 10 位 + 后 4 位 | 仅处理 32 / 40 / 64 / 96 / 128 位十六进制串，跳过纯数字、孤立值及缩写冲突 |
-| `shared` | 在同一文本块内逐行对照未改写的前两行与后两行，折叠长度 `>= shared_chars`（默认 18）的共同子串 | 允许多个不对齐共同子串；跳过行长超 `4,096 B` 的窗口；窗口含长十六进制串或 `hash` 缩写时跳过，其他窗口继续处理 |
+| `shared` | 在同一文本块内逐行对照未改写的前一行与后一行，折叠长度 `>= shared_chars`（默认 14）的共同子串 | 允许多个不对齐共同子串；跳过行长超 `8,192 B` 的窗口；窗口含长十六进制串或 `hash` 缩写时跳过，其他窗口继续处理 |
 | `progress` | 折叠 Shell 同行回车重绘，保留最后一个非空帧 | 保留 CRLF，须缓存，提示抵消收益时回退 |
-| `dedup` | 连续至少三行完全相同时保留一行并标出总次数 `[xN]` | 跳过空白行、缩进不同的行和无收益的短串 |
+| `dedup` | 连续至少两行完全相同时保留一行并标出总次数 `[xN]` | 跳过空白行、缩进不同的行和无收益的短串 |
 | `grep_group` | 按连续文件名分组 `path:行号:内容`，支持 Windows 盘符 | 保持出现顺序、空匹配、列号与缩进，自动模式还可按目录分组，保留同路径的 rg 上下文行及分隔符 |
 | `ps_list` / `ps_table` | 收紧 PowerShell 属性冒号前及目录表元数据的对齐空格 | 仅自动模式，保留属性值与文件名内部空格 |
 | `minify_json` | 对完整对象或数组仅清除 JSON 语法空白 | 保留键顺序、重复键、数字原文和字符串转义 |
 | `toon` | 等列的扁平对象数组转为 TOON 表格，按首行列顺序输出 | 至少两行，键为简单标识符，无重复键，须短于紧凑 JSON，自动模式无缓存 |
-| `base64_elide` | 折叠至少 1024 字符的标准 base64，标明解码字节数 | 严格解码，排除纯数字、十六进制与缺少大小写或数字的串，JSON 仅在显式 json 模式处理，须缓存 |
+| `base64_elide` | 折叠至少 256 字符的标准或 URL 安全 Base64，支持 60–128 列、列宽为 4 的倍数的折行。无填充短尾行只在紧邻 PEM 结束标记时合并，标明解码字节数 | 严格解码，排除纯数字、十六进制与缺少大小写或数字的串，自动模式也处理 JSON，仅匹配完整字符串值或其 data URI 载荷，须缓存 |
 | `lockfile` | 将 npm v1–3、Cargo、uv、Poetry、pnpm 的 `packages` 段、Yarn v1 和 `go.sum` 锁文件整理为排序去重的 `name@version` 清单 | 省略依赖边、源和校验值，仅支持常见生成格式，未提取到版本时跳过，须缓存 |
 | `web_md` | 将网页 HTML 转为简化 Markdown，保留正文、链接、图片地址和预格式代码 | 跳过脚本、样式和页面头部，不执行 JS，不请求资源，须缓存 |
 | `md_slim` | 清理网页 Markdown 的常见 CI 徽章、HTML 注释以及超过两行的连续空白 | 移除已不用的徽章定义，保留普通图片、链接、围栏与缩进代码，须缓存 |
@@ -221,7 +221,7 @@ func init() {
 
 - **目录位置**：默认位于 `<trace 路径>.cache`（可通过 `CODEX_INTERPOSE_CACHE_DIR` 或 `--cache-dir` 覆盖）；`interpose-replay` 未指定 trace 时位于 `<tape 路径>.cache`。
 - **目录布局**为 `<cache_dir>/YYYY-MM-DD/<会话 SHA-256 前 8 位>/<内容 SHA-256 前 16 位>.txt|json`。使用本机日期，同日同会话复用相同内容。`trajectory.jsonl` 与文件同目录，只记录缓存命中，剔除预览、解码结果和原始帧。Trace 追加写，Tape 每次录制新建或截断。三者共用 [JSONL 写入层](internal/persist/journal.go)。
-- `RetentionDays` 位于 [rules.go](internal/filter/rules.go)，默认 0，禁用扫描与清理。改为 3 后启动过滤引擎会保留今天和前两个本地日历日，清理更早日期下符合命名规则的缓存与索引，保留其他文件、Trace、Tape。
+- `RetentionDays` 位于 [rules.go](internal/filter/rules.go)，默认 0，禁用扫描与清理。仅支持当前 8/16 位布局，旧布局不再读取或自动清理，历史 Trace 中的旧缓存链接可能失效。改为 3 后启动过滤引擎会保留今天和前两个本地日历日，清理更早日期下符合命名规则的缓存与索引，保留其他文件、Trace、Tape。
 - `hook.cache` 是文件清单。每项含相对路径 `ref` 和 `bytes`，策略接管时还会记录 `strategy` 和可选的 `metadata`。Trace 路径不变，旧单路径字段不参与分块读取。
 
 ### 策略管理缓存

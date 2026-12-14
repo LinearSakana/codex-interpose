@@ -16,6 +16,7 @@ type Step struct {
 	After   int    `json:"after"`
 	Changed bool   `json:"changed"`
 	Note    string `json:"note,omitempty"`
+	Hits    int    `json:"hits,omitempty"`
 }
 
 type Report struct {

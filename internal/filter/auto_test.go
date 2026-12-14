@@ -96,3 +96,16 @@ func TestAutoFreeAndProtected(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestAutoStepHits(t *testing.T) {
+	e := Open("builtin", t.TempDir())
+	m := Meta{Session: "hits", RPC: "Execute", Stage: "outcome"}
+	line := "repeated status line\n"
+	_, r := e.Process(m, []string{strings.Repeat(line, 3), strings.Repeat(line, 4)})
+	for _, step := range r.Steps {
+		if step.Name == "dedup" && step.Hits == 2 && step.Before-step.After == 5*len(line)-10 {
+			return
+		}
+	}
+	t.Fatalf("%+v", r)
+}

@@ -38,6 +38,7 @@ func (e *Engine) auto(m Meta, in []string, report Report) ([]string, Report) {
 		total := report.Before
 		// Aggregate interleaved runs by strategy to keep traces bounded.
 		savings := map[string]int{}
+		hits := map[string]int{}
 		run := func(id, s string, fn strategy.Func) string {
 			cached := strategy.RequiresCache(id)
 			if cached && !lossy {
@@ -66,6 +67,7 @@ func (e *Engine) auto(m Meta, in []string, report Report) ([]string, Report) {
 			if _, ok := savings[id]; !ok {
 				r.Steps = append(r.Steps, Step{Name: id, Changed: true, Note: note})
 			}
+			hits[id]++
 			savings[id] += len(s) - len(next)
 			return next
 		}
@@ -74,6 +76,7 @@ func (e *Engine) auto(m Meta, in []string, report Report) ([]string, Report) {
 		}
 		for i := range r.Steps {
 			step := &r.Steps[i]
+			step.Hits = hits[step.Name]
 			step.Before = total
 			total -= savings[step.Name]
 			step.After = total
