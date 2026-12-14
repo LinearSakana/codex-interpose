@@ -79,6 +79,7 @@ go test ./...
 | `// interpose:unnumber` | `strip_line_numbers` | 改写时 |
 | `// interpose:rle` | `rle` | 改写时 |
 | `// interpose:cap` | `ansi` → `progress` → `dedup` → `inline_data` → `base64_elide` → `cap` | 改写时 |
+| `// interpose:truncate` | `truncate` | 改写时 |
 
 ### 默认内置路由
 
@@ -124,6 +125,7 @@ go test ./...
 | `strip_line_numbers` | 移除连续文件行号并保留首尾行号 | 至少五行，分隔符统一为制表符、箭头或竖线，保留原缩进，须缓存 |
 | `rle` | 对带连续行号的相同内容标注重复总数和行号区间 | 保留缩进差异，普通文本回退到 `dedup`，须缓存 |
 | `cap` | 按文本块保留长终端输出的前 50 行、后 200 行 | 超过 300 行才裁中间，每行最多保留 2000 字符并标明省略量，跳过源码与 JSON，须缓存 |
+| `truncate` | 文件预览保留前 150 行，随后优先保留导入和声明，逐段标注省略量 | 超过 300 行时最多保留 299 行正文，每行最多 500 字符，允许源码，跳过 JSON、围栏和 diff，须缓存 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。

@@ -67,6 +67,13 @@
       "filters": ["envelope", "ansi", "progress", "dedup", "inline_data", "base64_elide", "cap"]
     },
     {
+      "name": "truncate",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:truncate\\s*$" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "truncate"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
