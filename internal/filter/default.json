@@ -81,11 +81,23 @@
       "filters": ["envelope", "shape"]
     },
     {
+      "name": "files",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:files\\s*$" },
+      "action": "filter",
+      "filters": ["envelope", "file_group"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
       "cache_on_change": true,
       "filters": ["catalog"]
+    },
+    {
+      "name": "file-list",
+      "when": { "source": "\\b(?:rg\\s+--files\\b|git\\s+ls-files\\b|fd\\s+|find\\s+\\S+\\s+-name\\b)" },
+      "action": "filter",
+      "filters": ["envelope", "file_group"]
     },
     {
       "name": "search",

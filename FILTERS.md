@@ -81,6 +81,7 @@ go test ./...
 | `// interpose:cap` | `ansi` → `progress` → `dedup` → `inline_data` → `base64_elide` → `cap` | 改写时 |
 | `// interpose:truncate` | `truncate` | 改写时 |
 | `// interpose:shape` | `shape` | 改写时 |
+| `// interpose:files` | `file_group` | 关 |
 
 ### 默认内置路由
 
@@ -89,6 +90,7 @@ go test ./...
 | `raw` | `stage == "raw"` | 透传，保留 JS 所需的完整工具返回 | 关 |
 | `diagnostics` | `failed == true` | 保留失败上下文，仅执行 `ansi` 与 `mojibake` | 关 |
 | `catalog` | `ALL_TOOLS` 直接导出且 `>= 4,096 B` | 核对目录结构后保留名称列表（`catalog`） | 改写时 |
+| `file-list` | 源码含 `rg --files`、`git ls-files`、`fd` 或 `find … -name` | 仅解包和 `file_group`，保留完整文件名 | 关 |
 | `search` | 源码含 rg / grep 命令且文本含行号 | 解包后仅 `grep_group`，避免通用策略改写命中内容 | 关 |
 | `lock-read` | 源码含对应锁文件名且正文有格式标志，至少 1024 B | 解包后按格式提取 `lockfile` | 改写时 |
 | `web-fetch` | WebFetch / web_fetch，至少 512 B | 解包后 `web_md`、`md_slim` | 改写时 |
@@ -128,6 +130,7 @@ go test ./...
 | `cap` | 按文本块保留长终端输出的前 50 行、后 200 行 | 超过 300 行才裁中间，每行最多保留 2000 字符并标明省略量，跳过源码与 JSON，须缓存 |
 | `truncate` | 文件预览保留前 150 行，随后优先保留导入和声明，逐段标注省略量 | 超过 300 行时最多保留 299 行正文，每行最多 500 字符，允许源码，跳过 JSON、围栏和 diff，须缓存 |
 | `shape` | 按内容选择 JSON 样例、缩进提纲、前 20 后 8 行或前 400 后 200 字符预览 | 仅显式选择，单块 1 KiB–8 MiB，连续编号注明省略区间，须缓存 |
+| `file_group` | 连续同目录路径仅显示一次目录前缀，逐行列出文件名 | 支持 Windows 和 Unix，保留顺序和重复项，遇到行号匹配则跳过 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。
