@@ -19,6 +19,7 @@ var autoLabels = map[string]string{
 	"diff_context": "auto-diff", "log_group": "auto-logs", "lint_group": "auto-lint",
 	"toon": "auto-json", "minify_json": "auto-json", "md_slim": "auto-markdown",
 	"ps_list": "powershell", "ps_table": "powershell",
+	"rle": "auto-rle",
 }
 
 func (e *Engine) auto(m Meta, in []string, report Report) ([]string, Report) {

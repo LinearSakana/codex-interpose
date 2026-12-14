@@ -37,6 +37,7 @@ func TestOutputRoutes(t *testing.T) {
 		{"build-runs", "cargo build", builds, "build_noise"},
 		{"lock-read", "cat Cargo.lock", rows("[[package]]\nname = \"lib%d\"\nversion = \"1\"\n", 60), "lockfile"},
 		{"web-fetch", "", rows("<p>item %d</p><script>noise()</script>\n", 100), "web_md"},
+		{"auto-rle", "", numbered, "rle"},
 		{"minify", "// interpose:minify", records, "minify_json"},
 		{"json", "// interpose:json", records, "toon"},
 		{"web", "# interpose:web\nGet-Content page.md", rows("<!-- badge %d -->\n", 100) + "body", "md_slim"},

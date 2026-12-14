@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -220,6 +221,19 @@ func compose(s string, source bool, run Run) string {
 			out = apply("diff_context", rest[:n])
 		case strings.HasPrefix(body, "diff --git ") || strings.HasPrefix(body, "--- ") || strings.HasPrefix(body, "+++ "):
 			out = rest[:n]
+		case !source && linePrefix.MatchString(body):
+			span, count := numberedSpan(rest)
+			if count < 5 {
+				i += max(span, n)
+				continue
+			}
+			raw := rest[:span]
+			out = apply("rle", raw)
+			if out == raw {
+				i += span
+				continue
+			}
+			n = span
 		case !source && strings.HasPrefix(strings.TrimSpace(body), "<") && budget >= len(rest) && htmlStart.MatchString(body):
 			loc := document.FindStringIndex(rest)
 			if loc == nil {
@@ -293,6 +307,30 @@ func compose(s string, source bool, run Run) string {
 	}
 	b.WriteString(plain(s[start:]))
 	return b.String()
+}
+
+// numberedSpan consumes a contiguous 1-step sequence of numbered lines sharing
+// one separator so rle can run on numbered reads without falling back to dedup.
+func numberedSpan(s string) (span, count int) {
+	var sep string
+	prev := 0
+	for raw := range strings.SplitAfterSeq(s, "\n") {
+		if raw == "" {
+			break
+		}
+		m := linePrefix.FindStringSubmatch(raw)
+		if m == nil {
+			break
+		}
+		n, _ := strconv.Atoi(m[1])
+		if n == 0 || count > 0 && (m[2] != sep || n != prev+1) {
+			break
+		}
+		sep, prev = m[2], n
+		span += len(raw)
+		count++
+	}
+	return span, count
 }
 
 // The opening fence fixes both delimiter and minimum closing length.
