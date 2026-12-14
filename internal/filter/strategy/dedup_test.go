@@ -7,6 +7,7 @@ import (
 
 func TestDedup(t *testing.T) {
 	for in, want := range map[string]string{
+		"retry_error_line\nretry_error_line":      "retry_error_line [x2]",
 		"retry\nretry\nretry":                     "retry [x3]",
 		"  retry\r\n  retry\r\n  retry\r\nok\r\n": "  retry [x3]\r\nok\r\n",
 		strings.Repeat("中文\n", 10):                "中文 [x10]\n",

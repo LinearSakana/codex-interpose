@@ -9,14 +9,14 @@ import (
 func init() { register("dedup", NeverWorse(plain(dedup))) }
 
 func dedup(_ Meta, s string) (string, string) {
-	if strings.Count(s, "\n") < 2 {
+	if strings.Count(s, "\n") < 1 {
 		return s, ""
 	}
 	var out strings.Builder
 	var prev, ending string
 	var start, end, last, count int
 	flush := func() {
-		if count < 3 || strings.TrimSpace(prev) == "" {
+		if count < 2 || strings.TrimSpace(prev) == "" {
 			return
 		}
 		mark := fmt.Sprintf(" [x%d]", count)

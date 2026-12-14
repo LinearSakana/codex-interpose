@@ -120,7 +120,7 @@ func Auto(m Meta, s string, run Run, summary Func) string {
 	if s == "Running summary updated." && summary != nil && slices.ContainsFunc(m.Tools, summaryTool.MatchString) {
 		return run("shorten_summary", s, summary)
 	}
-	if len(s) >= 4096 && dump.MatchString(m.Source) {
+	if len(s) >= 256 && dump.MatchString(m.Source) {
 		if v := apply("catalog", s); v != s {
 			return v
 		}
@@ -142,6 +142,9 @@ func Auto(m Meta, s string, run Run, summary Func) string {
 	if kind == "structured JSON" {
 		if len(s) < 128 {
 			return s
+		}
+		if len(s) >= base64MinBytes {
+			s = apply("base64_elide", s)
 		}
 		return apply("toon", apply("minify_json", s))
 	}
@@ -187,7 +190,11 @@ func compose(s string, source bool, run Run) string {
 		v = apply("mojibake", v)
 		if len(v) >= 1024 {
 			v = apply("inline_data", v)
+		}
+		if len(v) >= base64MinBytes {
 			v = apply("base64_elide", v)
+		}
+		if len(v) >= 1024 {
 			v = apply("repeat", v)
 		}
 		return apply("shared", apply("hash", v))
@@ -242,7 +249,11 @@ func compose(s string, source bool, run Run) string {
 				continue
 			}
 			n = min(end+len(tail)+1, len(rest))
-			out = apply("toon", apply("minify_json", rest[:end])) + rest[end:n]
+			chunk := rest[:end]
+			if len(chunk) >= base64MinBytes {
+				chunk = apply("base64_elide", chunk)
+			}
+			out = apply("toon", apply("minify_json", chunk)) + rest[end:n]
 		default:
 			id := lineFormat(body, paths)
 			if id == "" || source && id != "grep_group" {

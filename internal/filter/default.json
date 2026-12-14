@@ -1,7 +1,7 @@
 {
   "version": 1,
   "limit_bytes": 24000,
-  "shared_chars": 18,
+  "shared_chars": 14,
   "allowlist": [
     { "source": "(?m)^\\s*//\\s*interpose:pass\\s*$" },
     { "tools": ["apply_patch", "view_image"] }

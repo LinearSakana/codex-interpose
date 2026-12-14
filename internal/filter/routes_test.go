@@ -137,7 +137,7 @@ func TestSharedAfterSpecialists(t *testing.T) {
 		raw += fmt.Sprintf("   Compiling dep%d v1.2.3\n", i)
 	}
 	hash := strings.Repeat("abcd1234", 8)
-	raw += hash + "\n" + hash + "\n"
+	raw += "a " + hash + "\nb " + hash + "\n"
 	for i := range 10 {
 		raw += fmt.Sprintf("item %d: very long common text that can be shared\n", i)
 	}

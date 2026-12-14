@@ -128,7 +128,7 @@ func (c condition) match(m Meta, blocks []string, size int) bool {
 }
 
 func parse(data []byte, files map[string][]byte) (*rules, error) {
-	r := &rules{SharedChars: 18, LimitBytes: 24000}
+	r := &rules{SharedChars: 14, LimitBytes: 24000}
 	d := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
 	d.DisallowUnknownFields()
 	if err := d.Decode(r); err != nil {

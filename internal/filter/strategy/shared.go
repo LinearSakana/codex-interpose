@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -14,14 +15,18 @@ func init() {
 
 var hashLabel = regexp.MustCompile(`\b[0-9A-Fa-f]{10}…[0-9A-Fa-f]{4}\b`)
 
-// A block must occur verbatim in both preceding and both following lines.
+func isSharedDelim(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+}
+
+// A block must occur verbatim in both immediate neighbouring lines.
 // Search the original neighbours, never previously compacted lines. The
 // offsets need not align and the gaps between blocks can be different.
 func shared(s string, minimum int) (string, string) {
 	if len(s) > 2<<20 {
 		return s, "over 2 MiB"
 	}
-	if strings.Count(s, "\n") < 4 {
+	if strings.Count(s, "\n") < 2 {
 		return s, ""
 	}
 	lines := strings.Split(s, "\n")
@@ -29,16 +34,16 @@ func shared(s string, minimum int) (string, string) {
 	// in a long report need not disable folding of unrelated path lists.
 	protected := make([]bool, len(lines))
 	for i, line := range lines {
-		protected[i] = len(line) < minimum || len(line) > 4096 || hexRun.MatchString(line) ||
+		protected[i] = len(line) < minimum || len(line) > 8192 || hexRun.MatchString(line) ||
 			(strings.Contains(line, "…") && hashLabel.MatchString(line))
 	}
 	out := append([]string(nil), lines...)
 	hits := 0
-	for i := 2; i+2 < len(lines); i++ {
+	for i := 1; i+1 < len(lines); i++ {
 		line := lines[i]
-		near := [4]string{lines[i-2], lines[i-1], lines[i+1], lines[i+2]}
+		near := [2]string{lines[i-1], lines[i+1]}
 		possible := true
-		for _, skip := range protected[i-2 : i+3] {
+		for _, skip := range protected[i-1 : i+2] {
 			if skip {
 				possible = false
 				break
@@ -75,17 +80,25 @@ func shared(s string, minimum int) (string, string) {
 			})
 			part := line[start:offsets[end]]
 			if utf8.RuneCountInString(strings.TrimSpace(part)) >= minimum {
-				b.WriteString(line[last:offsets[a+4]])
-				b.WriteString("...")
-				suffix := line[offsets[end-3]:offsets[end]]
-				// Retain a partial filename, e.g. the common "0" in
-				// objects\04, objects\07 and objects\0e.
-				if sep := strings.LastIndexAny(suffix, "/\\"); sep >= 0 {
+				partRunes := end - a
+				prefix := line[start:offsets[a+min(6, partRunes)]]
+				if sep := strings.IndexFunc(prefix, isSharedDelim); sep >= 0 {
+					_, size := utf8.DecodeRuneInString(prefix[sep:])
+					prefix = prefix[:sep+size]
+				}
+				suffix := line[offsets[end-min(6, partRunes)]:offsets[end]]
+				if sep := strings.LastIndexFunc(suffix, isSharedDelim); sep >= 0 {
 					suffix = suffix[sep:]
 				}
-				b.WriteString(suffix)
-				last = offsets[end]
-				hits++
+				midRunes := partRunes - utf8.RuneCountInString(prefix) - utf8.RuneCountInString(suffix)
+				if midRunes >= 5 {
+					b.WriteString(line[last:start])
+					b.WriteString(prefix)
+					b.WriteString(" ... ")
+					b.WriteString(suffix)
+					last = offsets[end]
+					hits++
+				}
 			}
 			a = end
 		}
