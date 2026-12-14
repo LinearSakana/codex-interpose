@@ -24,6 +24,11 @@ class RecallTests(unittest.TestCase):
         self.assertEqual(result["ansi"]["rate"], 0)
         self.assertEqual(measure(rows[:3])["catalog"]["rate"], 0)
 
+    def test_non_manifest_cache(self):
+        row = outcome()
+        row["hook"]["cache"] = "old.txt"
+        self.assertEqual(measure([row, request(NAME)])["catalog"]["recalled"], 0)
+
     def test_window_and_retry(self):
         rows = [request("dump"), outcome(), request("other"), request("// interpose:pass\ndump")]
         self.assertEqual(measure(rows, 1)["ansi"]["rate"], 0)

@@ -13,48 +13,16 @@
 - **能力边界**：仅处理 Host 实际送达的字节，Host 上游已经截断或丢弃的内容无法从 `outcome` 缓存恢复；不会重试命令、取消轮询、合并真实调用、跳过图像或改写 JS 代码。
 - **整次放行语义**：同一个 cell 内的 JS 可以自由重组多项工具结果，无法可靠地把每个输出块归属到单一来源，因此白名单只要命中任一关联工具，即放行整次结果。注意重建 Host 后，同一聊天可能获得新的 `session_id`。
 
-## 配置加载与热更新
+## 构建与规则校验
 
-### 规则解析优先级
-
-启动代理时，规则来源按以下顺序确定：
-
-1. 环境变量 `CODEX_INTERPOSE_RULES`（可为 JSON 文件路径、`builtin` 或 `off`）。
-2. 默认外部规则文件 `%LOCALAPPDATA%\codex-interpose\rules.json`（文件存在时自动使用）。
-3. 编译进二进制的内置规则 [internal/filter/default.json](internal/filter/default.json)。
-
-特殊取值说明：
-
-- `builtin`：强制使用编译内置规则（不轮询磁盘）。
-- `off`：关闭过滤链，仅保留观测与录制。
-- `CODEX_INTERPOSE_DISABLE=1`：停用整个代理，直接透传官方 CLI。
-
-不同子命令的默认配置行为：
-
-- `interpose-host`：默认继承上述正式配置。
-- `interpose-replay`：默认使用 `builtin` 规则，缓存目录位于指定 trace 或 tape 旁，与正式环境隔离。
-- 两者均可通过 `--rules` 与 `--cache-dir` 显式覆盖。`interpose-record` 始终执行原始无损录制。调试参数 `--mutate-suffix` 若有设置，会在过滤链完成后追加文本后缀。
-
-### 初始化与校验
+[default.json](internal/filter/default.json) 和 [default.d](internal/filter/default.d/) 在构建时嵌入程序。进程初始化时统一校验并编译 RE2，所有请求共享只读路由表。修改后需要重新构建并重启。运行时不读取外部规则目录。
 
 ```powershell
-# 导出内置规则到新文件（不覆盖已有文件）
-go run ./cmd/codex-interpose interpose-rules --init scratch/rules.json
-
-# 校验主规则文件及同级 .d/ 策略目录
-go run ./cmd/codex-interpose interpose-rules --check scratch/rules.json
-
-# 使用自定义规则离线回放验证
-go run ./cmd/codex-interpose interpose-replay --tape scratch/demo.tape.jsonl --rules scratch/rules.json --trace-log scratch/custom-trace.jsonl --json
+go run ./cmd/codex-interpose interpose-rules --check internal/filter/default.json
+go test ./...
 ```
 
-### 热更新与容错
-
-加载外部规则文件后，引擎在处理响应时至多每秒检查一次主规则文件及同名 `.d` 目录（例如 `rules.json` 对应 `rules.d/`）。
-
-- 仅当整组配置与正则完整校验通过后才原子切换快照；并发流中的单次请求始终使用同一不可变快照。
-- 热更新校验失败时，继续沿用最近一次有效快照，并在 trace 的 `hook.warning` 中记录原因。
-- 首次加载失败时，shim 模式会透传响应并记录日志；独立调试命令（如 `interpose-host`、`interpose-rules --check`）直接报错退出。
+`--check` 只校验指定文件及同名 .d 目录。正式代理通过 `CODEX_INTERPOSE_RULES` 选择 `builtin`（默认）或 `off`（仅观测）。`interpose-host` 和 `interpose-replay` 可传 `--rules builtin|off` 和 `--cache-dir`，回放默认使用内置策略。旧文件路径会在独立命令中报错，shim 记录警告并透传。`CODEX_INTERPOSE_DISABLE=1` 可停用整个代理。
 
 ## 规则结构、白名单与路由
 
@@ -89,24 +57,25 @@ go run ./cmd/codex-interpose interpose-replay --tape scratch/demo.tape.jsonl --r
 - `pass`：直接放行，不允许配置 `filters` 或缓存标志。
 - `cache`：将原文写入旁路缓存后原样放行，不允许配置 `filters` 或缓存标志。
 - `filter`：仅可用于 `outcome` 阶段，按 `filters` 数组顺序执行策略。支持两种互斥的缓存模式：
-  - `"cache": true`：无论是否产生改写，处理前均先保存原文。
-  - `"cache_on_change": true`：仅在实际发生改写时保存原文。
+  - `"cache": true`：无论是否改写，返回前均提交缓存。
+  - `"cache_on_change": true`：仅在实际改写时提交缓存。
 
 配置校验强制要求：
 
 - 使用 `catalog`、`repeat` 或 `inline_data` 策略的路由，必须启用 `cache` 或 `cache_on_change` 之一。
 - 使用 `limit` 策略的路由，必须设置 `"cache": true`，且 `limit` 必须位于 `filters` 末尾。
-- 返回改写结果前会先落盘所需原文；若写盘失败、策略发生 panic 或输出异常，自动回退为原始文本并在 trace 的 `hook.error` 中记录原因。
+- 返回改写结果前会先落盘所需文件；若写盘失败、策略发生 panic 或输出异常，自动回退为原始文本并在 trace 的 `hook.error` 中记录原因。
 
 ### 默认内置路由
 
-| 路由名 | 匹配场景 | 处理行为 | 原文缓存 |
+| 路由名 | 匹配场景 | 处理行为 | 缓存 |
 | --- | --- | --- | --- |
 | `raw` | `stage == "raw"` | 透传，保留 JS 所需的完整工具返回 | 关 |
 | `diagnostics` | `failed == true` | 保留失败上下文，仅执行 `ansi` 与 `mojibake` | 关 |
 | `catalog` | `ALL_TOOLS` 直接导出且 `>= 4,096 B` | 核对目录结构后保留名称列表（`catalog`） | 改写时 |
 | `large` | `>= 24,001 B` 的普通结果 | 依次执行 `envelope`、`repeat`、`ansi`、`mojibake`、`inline_data`、`hash`、`shared`，默认不强制裁剪 | 改写时 |
 | `inline-data` | `>= 1,024 B` 且含大段 base64 data URI | 执行 `envelope`、`ansi`、`inline_data` | 改写时 |
+| `short-summary` | 匹配成功的 summary 更新 | 解包后以 `shorten_summary` 缩短固定确认语 | 关 |
 | `shell` | 工具为 `exec_command` 或 `write_stdin` | 执行 `envelope`、`ansi`、`mojibake`、`hash`、`shared` | 关 |
 | `context` | 其他 `Execute` / `Wait` / `Terminate` 结果 | 执行 `envelope`、`ansi`、`mojibake`、`hash`、`shared` | 关 |
 
@@ -150,7 +119,9 @@ go run ./cmd/codex-interpose interpose-replay --tape scratch/demo.tape.jsonl --r
 
 ## 自定义策略扩展
 
-### 方式一：免编译正则替换规则
+基础策略用单个单词命名，如 `hash.go`。Go 扩展策略采用多词名称，如 `inline_data.go`。两类使用同一个注册表。第三类为 JSON + RE2 正则扩展。
+
+### 正则扩展
 
 在主规则文件旁建立同名 `.d` 目录（例如 `scratch/rules.json` 对应 `scratch/rules.d/`，参见 [examples/custom.json](examples/custom.json) 与 [examples/custom.d/shorten_summary.json](examples/custom.d/shorten_summary.json)）：
 
@@ -166,7 +137,7 @@ go run ./cmd/codex-interpose interpose-replay --tape scratch/demo.tape.jsonl --r
 
 3. 在目标路由的 `filters` 数组中按顺序引用该策略 ID（未被路由引用的文件不会生效），然后运行 `interpose-rules --check` 校验。
 
-### 方式二：编写 Go 策略
+### Go 策略
 
 如需任意自定义计算，可在 [internal/filter/strategy/](internal/filter/strategy/) 下新增一个 `.go` 文件并重新编译，无需修改代理、路由分发或注册表代码：
 
@@ -193,8 +164,27 @@ func init() {
 ### 缓存路径与文件布局
 
 - **目录位置**：默认位于 `<trace 路径>.cache`（可通过 `CODEX_INTERPOSE_CACHE_DIR` 或 `--cache-dir` 覆盖）；`interpose-replay` 未指定 trace 时位于 `<tape 路径>.cache`。
-- **目录布局**：`<cache_dir>/<session_id 的 SHA-256 前 32 位>/<原文 SHA-256>.txt`。包含多个文本块时以 JSON 字符串数组存为 `.json`。
-- **去重与索引**：同会话内相同原文自动复用文件；仅实际命中缓存的帧会追加记录到会话目录内的 `trajectory.jsonl` 索引。
+- **目录布局**为 `<cache_dir>/YYYY-MM-DD/<会话 SHA-256 前 32 位>/<内容 SHA-256 前 24 位>.txt|json`。使用本机日期，同日同会话复用相同内容。`trajectory.jsonl` 与文件同目录，只记录缓存命中，剔除预览、解码结果和原始帧。Trace 追加写，Tape 每次录制新建或截断。三者共用 [JSONL 写入层](internal/persist/journal.go)。
+- `RetentionDays` 位于 [rules.go](internal/filter/rules.go)，默认 0，禁用扫描与清理。改为 3 后启动过滤引擎会保留今天和前两个本地日历日，清理更早日期下符合命名规则的缓存与索引，保留其他文件、Trace、Tape。
+- `hook.cache` 是文件清单。每项含相对路径 `ref` 和 `bytes`，策略接管时还会记录 `strategy` 和可选的 `metadata`。Trace 路径不变，旧单路径字段不参与分块读取。
+
+### 策略管理缓存
+
+在启用缓存的路由里，策略可调用 `m.Cache(parts, render)`。每个 `strategy.Part` 指定 `Content`、`JSON` 和 `Metadata`。纯函数 `render` 按声明顺序取得预定的绝对路径，返回给 Agent 的提示。可以多次提交，提示统一追加在最后一个改写块。所有文件成功关闭后才发送提示。写入中途失败会透传原文，已发布的内容对象可能留待复用。
+
+只要有生效的策略提交分块，整条链就不再另存原文，编排时需确保其他步骤省略的信息也能恢复。无人接管时，引擎保存单块文本或多块 JSON 数组。[catalog.go](internal/filter/strategy/catalog.go) 每八个工具存一组描述，提示列出每组的首尾名称，已知用法可跳过。
+
+### Never Worse 与 Recall
+
+`NeverWorse(fn)` 由策略选择使用。`catalog`、`repeat`、`inline_data`、`limit` 和正则替换比较 Unicode 码点数。单步变长撤销该步，最终结果连同提示比原文长则整次回退并记录 `hook.rollback`。字节预算和 Trace 字节统计仍使用 UTF-8 字节数。乱码修复无须单独启用此保护。
+
+```powershell
+python scripts/recall.py scratch/filter-demo.jsonl --window 20
+```
+
+不传路径时读取默认 Trace。每个实际改写的 outcome 中，每个发生改变的策略计一次触发。检查同一进程和会话后续 20 次 Execute 的源码预览，匹配缓存文件名、去除放行注释后的相同脚本，或目录压缩后的 `ALL_TOOLS.find/filter`。同一信号归到最近匹配项，每次触发最多命中一次。策略分块归给其所有者，整份缓存和重复执行归给该结果中的各改写策略。`rate` 为命中次数除以触发次数。
+
+这是请求意图的近似统计。重复轮询可能误报，路径动态拼接、预览截断和观察窗口不足可能漏报。它不能证明文件已成功读取，也不能单独判断某次压缩是否过度。
 
 ### 按字节区间读取原文
 
@@ -212,7 +202,7 @@ python scripts/read_slice.py <文件路径> <起始字节> [字节数]
 .\scripts\observe.ps1 -File scratch\filter-demo.jsonl -Open
 ```
 
-若使用了自定义缓存目录，传入 `-CacheDir <路径>`。工作台支持按会话、方向、RPC、路由或关键字筛选；选中任意返回帧后，可通过“查看同次执行”回溯来源脚本，并在详情面板查看路由、策略链、字节变化、耗时与前后对比预览。初始 SSE 最多回看末尾 `8 MiB`，页面保留最近 `1,000` 帧；按需读取旁路缓存时单次上限 `1 MiB`（磁盘文件保留完整原文）。
+若使用了自定义缓存目录，传入 `-CacheDir <路径>`。工作台支持按会话、方向、RPC、路由或关键字筛选；选中任意返回帧后，可通过“查看同次执行”回溯来源脚本，并在详情面板查看路由、策略链、字节变化、耗时与前后对比预览。初始 SSE 最多回看末尾 `8 MiB`，页面保留最近 `1,000` 帧；按需读取旁路缓存时单次上限 `1 MiB`（磁盘文件保留所选块的完整内容）。
 
 > **安全与隐私提示**：常规 trace 与旁路缓存彼此独立。即使关闭缓存，trace 仍可能包含脚本代码、工具参数与响应预览（默认模式会省略媒体字节并截断长预览，`--raw` 与无损 tape 则包含完整数据）。本地日志与缓存不会自动过期或脱敏，请仅在可信本机使用并按需清理。
 
@@ -223,7 +213,7 @@ python scripts/read_slice.py <文件路径> <起始字节> [字节数]
 ```powershell
 go test ./...
 go vet ./...
-python -m unittest discover -s scripts -p test_observe.py
+python -m unittest discover -s scripts
 ```
 
 ### 历史 Tape 对比回归

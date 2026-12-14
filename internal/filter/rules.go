@@ -14,10 +14,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"codex-interpose/internal/filter/strategy"
 	"codex-interpose/internal/persist"
-	"time"
 )
 
 //go:embed default.json
@@ -241,14 +241,23 @@ type Engine struct {
 	warning  string
 }
 
+// RetentionDays counts local calendar dates including today. Zero disables pruning.
+const RetentionDays = 0
+
 func Open(mode, cacheDir string) *Engine {
 	switch strings.ToLower(mode) {
 	case "off":
 		return nil
 	case "", "builtin":
-		const retentionDays = 0
+		if cacheDir != "" {
+			absolute, err := filepath.Abs(cacheDir)
+			if err != nil {
+				return &Engine{warning: err.Error()}
+			}
+			cacheDir = absolute
+		}
 		e := &Engine{active: compiled, cacheDir: cacheDir}
-		if err := persist.Prune(cacheDir, retentionDays, time.Now()); err != nil {
+		if err := persist.Prune(cacheDir, RetentionDays, time.Now()); err != nil {
 			e.warning = err.Error()
 		}
 		return e

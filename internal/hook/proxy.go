@@ -2,7 +2,6 @@ package hook
 
 import (
 	"bufio"
-	"codex-interpose/internal/persist"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -24,6 +23,7 @@ import (
 	"golang.org/x/net/http2/h2c"
 
 	"codex-interpose/internal/filter"
+	"codex-interpose/internal/persist"
 	"codex-interpose/internal/proto"
 	"codex-interpose/internal/tape"
 	"codex-interpose/internal/winproc"

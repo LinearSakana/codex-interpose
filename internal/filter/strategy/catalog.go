@@ -46,7 +46,10 @@ func catalog(m Meta, s string) (string, string) {
 		for start := 0; start < len(tools); start += 8 {
 			end := min(start+8, len(tools))
 			data, _ := json.Marshal(tools[start:end])
-			parts = append(parts, Part{Content: string(data), JSON: true, Metadata: map[string]string{"first": names[start], "last": names[end-1]}})
+			parts = append(parts, Part{
+				Content: string(data), JSON: true,
+				Metadata: map[string]string{"first": names[start], "last": names[end-1]},
+			})
 		}
 		m.Cache(parts, func(paths []string) string {
 			var hint strings.Builder

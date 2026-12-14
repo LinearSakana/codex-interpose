@@ -1,13 +1,13 @@
 package filter
 
 import (
-	"codex-interpose/internal/persist"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"codex-interpose/internal/filter/strategy"
+	"codex-interpose/internal/persist"
 )
 
 type Step struct {
@@ -52,8 +52,8 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 		}
 		report.Elapsed = time.Since(start).Microseconds()
 	}()
-	r, w := e.active, e.warning
-	report.Warning = w
+	r := e.active
+	report.Warning = e.warning
 	if r == nil || m.Session == "" {
 		return in, report
 	}
@@ -99,7 +99,7 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 		guard := false
 		m.GuardGrowth = func() { guard = true }
 		step.Note = r.transforms[id](m, out)
-		if guard && characters(out) > characters(prev) {
+		if guard && !slices.Equal(out, prev) && characters(out) > characters(prev) {
 			out = prev
 			step.Note = "never worse"
 		}

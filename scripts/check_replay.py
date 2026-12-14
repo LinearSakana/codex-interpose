@@ -47,6 +47,7 @@ def check(snapshot: Path, replay: Path, cache: Path):
     require(len(sessions) == 1, "expected one session")
     routes, changes = Counter(), Counter()
     before = after = cached = linked = 0
+    indexes = {}
     for row in result:
         h = row.get("hook")
         if row.get("mutated"):
@@ -77,6 +78,17 @@ def check(snapshot: Path, replay: Path, cache: Path):
             file = (cache / item["ref"]).resolve()
             key = file.relative_to(cache.resolve()).as_posix()
             require(re.fullmatch(rf"\d{{4}}-\d{{2}}-\d{{2}}/{folder}/[a-f0-9]{{24}}\.(txt|json)", key), tag + " cache outside session")
+            index = file.parent / "trajectory.jsonl"
+            if index not in indexes:
+                entries = {}
+                for entry in read(index):
+                    require(not ({"decoded", "raw_b64"} & entry.keys()) and
+                            "input_preview" not in entry["hook"], tag + " payload in index")
+                    entries[entry["pid"], entry["seq"], entry["time"]] = entry
+                indexes[index] = entries
+            entry = indexes[index].get((row["pid"], row["seq"], row["time"]))
+            require(entry and entry["session_id"] == sid and entry["hook"]["cache"] == h["cache"],
+                    tag + " missing or inconsistent cache index")
             data = file.read_bytes()
             require(hashlib.sha256(data).hexdigest()[:len(file.stem)] == file.stem, tag + " cache hash mismatch")
             recovered = json.loads(data) if file.suffix == ".json" else [data.decode()]

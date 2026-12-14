@@ -83,32 +83,8 @@ func cmdStatus() int {
 
 func cmdRules(args []string) int {
 	fs := flag.NewFlagSet("interpose-rules", flag.ExitOnError)
-	initPath := fs.String("init", "", "write embedded rules to a new JSON file")
 	check := fs.String("check", "", "validate rules and sibling strategy files")
 	_ = fs.Parse(args)
-	if *initPath != "" {
-		if err := os.MkdirAll(filepath.Dir(*initPath), 0700); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		f, err := os.OpenFile(*initPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		_, err = f.Write(filter.Defaults)
-		closeErr := f.Close()
-		if err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		if *check == "" {
-			*check = *initPath
-		}
-	}
 	if *check != "" {
 		if err := filter.Check(*check); err != nil {
 			fmt.Fprintln(os.Stderr, err)

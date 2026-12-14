@@ -74,10 +74,13 @@ def measure(rows, window=20):
         if not steps:
             continue
         triggers.update(steps)
+        manifest = hook.get("cache")
+        if not isinstance(manifest, list):
+            manifest = []
         session.pending.append(dict(age=0, steps=steps, seen=set(),
                                     source=session.sources.get(execution),
                                     files={Path(f["ref"]).name: f.get("strategy")
-                                           for f in hook.get("cache", [])}))
+                                           for f in manifest}))
     return {step: dict(triggered=n, recalled=hits[step].total(),
                        rate=round(hits[step].total() / n, 4), reasons=hits[step])
             for step, n in sorted(triggers.items())}

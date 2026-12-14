@@ -2,7 +2,7 @@
 
 面向 Windows 版 **Codex Desktop**（官方 WindowsApp）的零侵入 Code Mode 插桩与响应过滤代理。
 
-它在本地连接 Codex Core 与 Code Mode Host，完整保留工具交给 JS 运行时的原始输出，仅按规则精简最终进入模型上下文的文本内容，同时提供实时轨迹观测、旁路原文缓存与离线录制回放能力。
+它在本地连接 Codex Core 与 Code Mode Host，完整保留工具交给 JS 运行时的原始输出，仅按规则精简最终进入模型上下文的文本内容，同时提供实时轨迹观测、旁路缓存与离线录制回放能力。
 
 - **文档导航**：[过滤引擎与缓存指南](FILTERS.md) · [实证审计与评估报告](AUDIT-20261214.md)
 - **规则参考**：[默认内置规则](internal/filter/default.json) · [自定义规则示例](examples/custom.json)
@@ -37,7 +37,6 @@ bin\codex-interpose.exe
 ```powershell
 go build -o bin\codex-interpose.exe ./cmd/codex-interpose
 .\bin\codex-interpose.exe interpose-status
-.\bin\codex-interpose.exe interpose-rules --init "$env:LOCALAPPDATA\codex-interpose\rules.json"
 .\bin\codex-interpose.exe interpose-install
 ```
 
@@ -59,16 +58,14 @@ go build -o bin\codex-interpose.exe ./cmd/codex-interpose
 
 ### 升级与回退
 
-对于使用默认路径（`bin\codex-interpose.exe` 与 `%LOCALAPPDATA%\codex-interpose\rules.json`）的安装，可在仓库根目录使用 PowerShell 7 运行升级脚本：
+路由与策略随程序编译。修改 [default.json](internal/filter/default.json)、[default.d](internal/filter/default.d/) 或 Go 策略后，在仓库根目录运行 PowerShell 7。
 
-```powershell
-.\scripts\upgrade.ps1          # 准备 rules.next.json，可在 Desktop 运行时执行
-.\scripts\upgrade.ps1 -Deploy  # 完全退出 Desktop 后执行，编译并替换程序与规则
-```
+~~~powershell
+.\scripts\upgrade.ps1          # 仅测试
+.\scripts\upgrade.ps1 -Deploy  # 完全退出 Desktop 后编译并替换程序
+~~~
 
-脚本会校验候选规则并将旧程序与旧规则备份为带时间戳的 `.bak` 文件，替换完成后重新启动 Desktop 即可（路径不变，无需重新执行 `interpose-install`）。如需回退，完全退出 Desktop 后将两个目录中相同时间戳的 `.bak` 文件还原即可。
-
-若已自定义外部规则，请对照 [default.json](internal/filter/default.json) 手动合并变更；若使用 `builtin` 模式，只需重新编译并重启 Desktop。
+首次迁移时先核对本地定制规则是否已合入源码。旧规则与旧缓存可单独备份。原 trace 可以继续追加，旧的单路径字段不提供分块读取。若需独立统计新版指标，请使用独立的 trace 或按时间截取新版记录。新程序按需创建存储目录。升级脚本把旧程序备份到同目录带时间戳的 .bak 文件。回退时退出 Desktop，恢复旧程序与对应的数据目录。
 
 ### 卸载与临时禁用
 
@@ -76,7 +73,7 @@ go build -o bin\codex-interpose.exe ./cmd/codex-interpose
 .\bin\codex-interpose.exe interpose-uninstall
 ```
 
-卸载会移除用户级 `CODEX_CLI_PATH`，重启 Desktop 后即恢复官方直连。若需临时绕过代理，可设置环境变量 `CODEX_INTERPOSE_DISABLE=1`；若仅关闭过滤保留观测，可将 `CODEX_INTERPOSE_RULES` 设为 `off`。
+| `CODEX_INTERPOSE_RULES` | 默认使用 `builtin`，设置 `off` 关闭过滤 |
 
 ## 命令与环境变量
 
@@ -88,7 +85,7 @@ go build -o bin\codex-interpose.exe ./cmd/codex-interpose
 | --- | --- |
 | `interpose-status` | 查看当前二进制路径、`CODEX_CLI_PATH`、官方程序定位、规则与缓存路径 |
 | `interpose-install` / `interpose-uninstall` | 写入或移除用户级 `CODEX_CLI_PATH` |
-| `interpose-rules` | 输出内置规则；支持 `--init <path>` 初始化配置、`--check <path>` 校验规则与 `.d` 策略 |
+| `interpose-rules` | 输出内置路由，支持 `--check <path>` 校验规则与同名 .d 目录 |
 | `interpose-host` | 独立运行 gRPC 代理（默认继承正式配置，支持 `--upstream`、`--rules`、`--trace-log`、`--cache-dir`、`--record`） |
 | `interpose-observe` | 终端实时跟踪 JSONL 轨迹（支持 `--file`、`--follow`、`--json`） |
 | `interpose-record` | 无损录制 Host ↔ Core 交互为 `.tape.jsonl`（支持独立监听或 `--prompt` 隔离运行） |
@@ -99,9 +96,9 @@ go build -o bin\codex-interpose.exe ./cmd/codex-interpose
 
 | 环境变量 | 说明与默认值 |
 | --- | --- |
-| `CODEX_INTERPOSE_RULES` | 规则配置路径、`builtin` 或 `off`；未设置时优先读取 `%LOCALAPPDATA%\codex-interpose\rules.json`，不存在则回退到内置规则 |
+| `CODEX_INTERPOSE_RULES` | 默认使用 `builtin`，设置 `off` 关闭过滤 |
 | `CODEX_INTERPOSE_TRACE_LOG` | 轨迹日志路径，默认 `%LOCALAPPDATA%\codex-interpose\trace.jsonl` |
-| `CODEX_INTERPOSE_CACHE_DIR` | 旁路原文缓存目录，默认 `<trace-log>.cache` |
+| `CODEX_INTERPOSE_CACHE_DIR` | 旁路缓存目录，默认 `<trace-log>.cache` |
 | `CODEX_INTERPOSE_TAPE_LOG` | 可选的无损 `.tape.jsonl` 录制路径 |
 | `CODEX_INTERPOSE_SHIM_LOG` | Shim 进程日志路径，默认 `%LOCALAPPDATA%\codex-interpose\shim.log` |
 | `CODEX_INTERPOSE_REAL_CLI` / `CODEX_INTERPOSE_REAL_HOST` | 显式覆盖官方 `codex.exe` / `codex-code-mode-host.exe` 路径 |
@@ -121,7 +118,7 @@ go run ./cmd/codex-interpose interpose-replay --tape scratch/demo.tape.jsonl --t
 .\scripts\observe.ps1 -File scratch\filter-demo.jsonl -Open
 ```
 
-可通过 `--rules off` 对照原始输出，或通过 `--rules examples/custom.json` 验证自定义规则。若需分步联调，可分别启动 `interpose-mock-host`、`interpose-host --upstream` 与 `interpose-mock-core --target`（独立启动 `interpose-host` 时建议显式指定 `--rules builtin`、`--trace-log` 与 `--cache-dir`，避免写入线上目录）。
+可通过 `--rules off` 对照原始输出。使用 `python scripts/recall.py scratch/filter-demo.jsonl` 查看各策略的实验性回读率。若需分步联调，可分别启动 `interpose-mock-host`、`interpose-host --upstream` 与 `interpose-mock-core --target`（独立启动 `interpose-host` 时建议显式指定 `--rules builtin`、`--trace-log` 与 `--cache-dir`，避免写入线上目录）。
 
 ### 录制真实会话
 
@@ -144,7 +141,8 @@ go build -o bin\codex-interpose-dev.exe ./cmd/codex-interpose
 | `internal/config/` | `CODEX_INTERPOSE_*` 环境变量解析与 WindowsApp 注册表发现 |
 | `internal/hook/` | HTTP/2 h2c gRPC 代理、会话/工具关联、策略接入与 JSONL trace 记录 |
 | `internal/proto/` | 基于 [codex.code_mode.v1.proto](proto/codex.code_mode.v1.proto) 的无损 Protobuf 解码与改写（未知字段原样保留） |
-| `internal/filter/` | 规则快照加载、热更新、路由分发、旁路缓存与 [strategy](internal/filter/strategy/) 策略注册 |
+| `internal/persist/` | Trace、Tape、Index 的 JSONL 写入与缓存对象发布、日期清理 |
+| `internal/filter/` | 编译内置规则、路由分发、缓存计划与 [strategy](internal/filter/strategy/) 策略注册 |
 | `internal/tape/` | 无损 `.tape.jsonl` 录制器与 `MockHost` / `MockCore` 模拟端点 |
 | `internal/winproc/` | Windows Job Object 进程生命周期管理 |
 | `scripts/` | 升级脚本（`upgrade.ps1`）、可视化工作台（`observe.ps1` / `observe_server.py` / `workbench.html`）、缓存切片（`read_slice.py`）与回放校验（`check_replay.py`） |

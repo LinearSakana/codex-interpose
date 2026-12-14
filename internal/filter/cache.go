@@ -1,12 +1,13 @@
 package filter
 
 import (
-	"codex-interpose/internal/filter/strategy"
-	"codex-interpose/internal/persist"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"unicode/utf8"
+
+	"codex-interpose/internal/filter/strategy"
+	"codex-interpose/internal/persist"
 )
 
 func (e *Engine) SessionDir(session string) string { return persist.Today(e.cacheDir, session).Dir() }
