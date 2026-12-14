@@ -82,6 +82,7 @@ go test ./...
 | `// interpose:truncate` | `truncate` | 改写时 |
 | `// interpose:shape` | `shape` | 改写时 |
 | `// interpose:files` | `file_group` | 关 |
+| `// interpose:tests` | `ansi` → `test_summary` | 改写时 |
 
 ### 默认内置路由
 
@@ -94,6 +95,7 @@ go test ./...
 | `search` | 源码含 rg / grep 命令且文本含行号 | 解包后仅 `grep_group`，避免通用策略改写命中内容 | 关 |
 | `lock-read` | 源码含对应锁文件名且正文有格式标志，至少 1024 B | 解包后按格式提取 `lockfile` | 改写时 |
 | `web-fetch` | WebFetch / web_fetch，至少 512 B | 解包后 `web_md`、`md_slim` | 改写时 |
+| `test-runs` | 常见 Go、Rust、Python 测试命令且含成功行，至少 1024 B | `ansi`、`progress`、`test_summary` | 改写时 |
 | `large` | `>= 24,001 B` 的普通结果 | 依次执行 `envelope`、`repeat`、`ansi`、`progress`、`dedup`、`mojibake`、`inline_data`、`base64_elide`、`hash`、`shared`，默认不强制裁剪 | 改写时 |
 | `inline-data` | `>= 1,024 B` 且含大段 base64 data URI | 执行 `envelope`、`ansi`、`inline_data` | 改写时 |
 | `blobs` | 长编码串候选，至少 1024 B | 常规文本链加 `progress`、`base64_elide` | 改写时 |
@@ -131,6 +133,7 @@ go test ./...
 | `truncate` | 文件预览保留前 150 行，随后优先保留导入和声明，逐段标注省略量 | 超过 300 行时最多保留 299 行正文，每行最多 500 字符，允许源码，跳过 JSON、围栏和 diff，须缓存 |
 | `shape` | 按内容选择 JSON 样例、缩进提纲、前 20 后 8 行或前 400 后 200 字符预览 | 仅显式选择，单块 1 KiB–8 MiB，连续编号注明省略区间，须缓存 |
 | `file_group` | 连续同目录路径仅显示一次目录前缀，逐行列出文件名 | 支持 Windows 和 Unix，保留顺序和重复项，遇到行号匹配则跳过 |
+| `test_summary` | 折叠连续三条以上的测试成功行，区分用例和 Go 包 | 保留跳过、失败、未知行和运行器汇总，须缓存 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
 **结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。

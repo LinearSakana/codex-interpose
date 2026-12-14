@@ -87,6 +87,13 @@
       "filters": ["envelope", "file_group"]
     },
     {
+      "name": "tests",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:tests\\s*$" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "ansi", "test_summary"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
@@ -118,6 +125,13 @@
       "action": "filter",
       "cache_on_change": true,
       "filters": ["envelope", "web_md", "md_slim"]
+    },
+    {
+      "name": "test-runs",
+      "when": { "source": "\\b(?:go\\s+test|cargo\\s+test|pytest|python\\s+-m\\s+(?:unittest|pytest))\\b", "min_bytes": 1024, "text": "--- PASS:|test .+ \\.\\.\\. ok| PASSED|ok(?:\\\\t|\\s)+\\S+" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "ansi", "progress", "test_summary"]
     },
     {
       "name": "large",
