@@ -46,6 +46,13 @@
       "filters": ["envelope", "web_md", "md_slim"]
     },
     {
+      "name": "unnumber",
+      "when": { "source": "(?m)^\\s*//\\s*interpose:unnumber\\s*$" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "strip_line_numbers"]
+    },
+    {
       "name": "catalog",
       "when": { "source": "\\b(?:(?:text|JSON\\.stringify)\\(\\s*ALL_TOOLS\\s*[,)]|ALL_TOOLS\\s*\\.\\s*map\\s*\\()", "min_bytes": 4096 },
       "action": "filter",
