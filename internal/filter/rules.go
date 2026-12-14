@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,6 +48,8 @@ type route struct {
 	CacheOnChange bool      `json:"cache_on_change"`
 	Cache         bool      `json:"cache"`
 	Filters       []string  `json:"filters"`
+	RequireChange []string  `json:"require_change"`
+	lastRequired  int
 }
 
 type replacement struct {
@@ -188,7 +192,15 @@ func parse(data []byte, files map[string][]byte) (*rules, error) {
 		if v.CacheOnChange && v.Cache {
 			return nil, fmt.Errorf("route %q: choose one cache mode", v.Name)
 		}
+		for _, id := range v.RequireChange {
+			if v.Cache || !slices.Contains(v.Filters, id) {
+				return nil, fmt.Errorf("route %q: require_change needs a listed filter and cannot use cache:true", v.Name)
+			}
+		}
 		for j, id := range v.Filters {
+			if slices.Contains(v.RequireChange, id) {
+				v.lastRequired = j
+			}
 			if id == "limit" && !v.Cache {
 				return nil, fmt.Errorf("route %q: limit requires cache:true", v.Name)
 			}
@@ -203,21 +215,23 @@ func parse(data []byte, files map[string][]byte) (*rules, error) {
 	return r, nil
 }
 
-func (r *rules) selectRoute(m Meta, blocks []string, n int) route {
-	for i, c := range r.Allow {
-		if c.match(m, blocks, n) {
-			return route{Name: fmt.Sprintf("allowlist[%d]", i), Action: "pass"}
+func (r *rules) matching(m Meta, blocks []string, n int) iter.Seq[route] {
+	return func(yield func(route) bool) {
+		for i, c := range r.Allow {
+			if c.match(m, blocks, n) {
+				yield(route{Name: fmt.Sprintf("allowlist[%d]", i), Action: "pass"})
+				return
+			}
+		}
+		for _, v := range r.Routes {
+			if m.Stage == "raw" && v.Action == "filter" {
+				continue
+			}
+			if v.When.match(m, blocks, n) && !yield(v) {
+				return
+			}
 		}
 	}
-	for _, v := range r.Routes {
-		if m.Stage == "raw" && v.Action == "filter" {
-			continue
-		}
-		if v.When.match(m, blocks, n) {
-			return v
-		}
-	}
-	return route{Name: "unmatched", Action: "pass"}
 }
 
 //go:embed default.d/*.json

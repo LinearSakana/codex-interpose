@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func init() { register("catalog", NeverWorse(each(catalog))) }
+func init() { registerCached("catalog", each(catalog)) }
 
 // Only direct dumps. A search or projection may specifically request descriptions.
 var dump = regexp.MustCompile(`\b(?:text\(\s*ALL_TOOLS\s*\)|JSON\.stringify\(\s*ALL_TOOLS\s*(?:,\s*null\s*(?:,\s*\d+\s*)?)?\)|ALL_TOOLS\s*\.\s*map\(\s*(?:\(\s*)?[A-Za-z_$][\w$]*\s*(?:\)\s*)?=>\s*JSON\.stringify\(\s*[A-Za-z_$][\w$]*\s*(?:,\s*null\s*(?:,\s*\d+\s*)?)?\)\s*\))`)

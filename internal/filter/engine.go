@@ -58,7 +58,23 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 		return in, report
 	}
 	report.Revision = r.revision
-	route := r.selectRoute(m, in, n)
+	if n >= 512 && m.Stage != "raw" {
+		m = m.WithLiteralCache()
+	}
+	for route := range r.matching(m, in, n) {
+		result, attempt := e.apply(route, m, in, report)
+		if len(route.RequireChange) == 0 || attempt.Error != "" || !slices.Equal(result, in) {
+			return result, attempt
+		}
+	}
+	report.Route = "unmatched"
+	return in, report
+}
+
+// Each speculative route starts from the original blocks. Discard its
+// steps and pending cache plan together if only incidental filters ran.
+func (e *Engine) apply(route route, m Meta, in []string, report Report) ([]string, Report) {
+	r, n := e.active, report.Before
 	report.Action, report.Route = route.Action, route.Name
 	report.CacheEnabled = route.Cache || route.Action == "cache"
 	if route.Action == "pass" || len(in) == 0 {
@@ -75,10 +91,14 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 	always := report.CacheEnabled
 	report.CacheEnabled = always || route.CacheOnChange
 	cache := plan{bucket: persist.Today(e.cacheDir, m.Session)}
-	guarded := false
-	out = slices.Clone(in)
+	// Even when only envelope or shared changed, a recovery hint must
+	// not make a cache-on-change result longer than the original.
+	guarded := route.CacheOnChange
+	accepted := len(route.RequireChange) == 0
+	specialistSavings := 0
+	out := slices.Clone(in)
 	size := n
-	for _, id := range route.Filters {
+	for i, id := range route.Filters {
 		step := Step{Name: id, Before: size}
 		// An unchanged result that already fits needs no reference or clipping.
 		if id == "limit" && (size > m.LimitBytes || !slices.Equal(out, in)) {
@@ -99,17 +119,27 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 		guard := false
 		m.GuardGrowth = func() { guard = true }
 		step.Note = r.transforms[id](m, out)
-		if guard && !slices.Equal(out, prev) && characters(out) > characters(prev) {
+		step.Changed = !slices.Equal(prev, out)
+		required := slices.Contains(route.RequireChange, id)
+		saved := 0
+		if step.Changed && (guard || required) {
+			saved = characters(prev) - characters(out)
+		}
+		if guard && saved < 0 {
 			out = prev
+			step.Changed = false
 			step.Note = "never worse"
 		}
-		step.Changed = !slices.Equal(prev, out)
 		size = strategy.Total(out)
 		if size > 2*n+4096 {
 			report.Error = "excessive filter output: " + id
 			return in, report
 		}
 		if step.Changed {
+			if required {
+				accepted = true
+				specialistSavings += saved
+			}
 			cache = candidate
 			guarded = guarded || guard
 			for _, v := range out {
@@ -121,10 +151,20 @@ func (e *Engine) Process(m Meta, in []string) (out []string, report Report) {
 		}
 		step.After = size
 		report.Steps = append(report.Steps, step)
+		// Skip potentially expensive generic filters after the last
+		// specialist declined, especially when the fallback repeats them.
+		if !accepted && i == route.lastRequired {
+			return in, report
+		}
 	}
 	changed := !slices.Equal(in, out)
 	if changed && report.CacheEnabled {
 		cache.fallback(in)
+		// Envelope and shared can save characters on the fallback route
+		// too. Do not use those savings to subsidize a specialist's hint.
+		if len(route.RequireChange) > 0 && specialistSavings <= utf8.RuneCountInString(cache.suffix) {
+			return in, report
+		}
 		if !utf8.ValidString(cache.suffix) {
 			report.Error = "invalid cache hint"
 			return in, report

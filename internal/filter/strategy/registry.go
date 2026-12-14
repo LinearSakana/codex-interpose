@@ -18,12 +18,32 @@ type Cache func(parts []Part, render func(paths []string) string)
 type Meta struct {
 	Cache       Cache
 	GuardGrowth func()
+	literals    map[string]string
 
 	LimitBytes, SharedChars              int
 	Session, Execution, Cell, Invocation string
 	Tools                                []string
 	Stage, RPC, Source, State            string
 	Failed                               bool
+}
+
+// WithLiteralCache shares classifications only within one sequential
+// Process call. Keying by text also handles envelope and other rewrites.
+func (m Meta) WithLiteralCache() Meta {
+	m.literals = make(map[string]string)
+	return m
+}
+
+func (m Meta) classify(s string) string {
+	if m.literals == nil || len(s) < 512 {
+		return literalKind(s)
+	}
+	if kind, ok := m.literals[s]; ok {
+		return kind
+	}
+	kind := literalKind(s)
+	m.literals[s] = kind
+	return kind
 }
 
 func (m Meta) HasTool(name string) bool {
@@ -53,7 +73,7 @@ func register(id string, fn Func) {
 
 // Cached transforms are lossy. Require an explicit recovery policy even
 // in offline custom rules, and count the recovery hint against savings.
-var cached = map[string]bool{"catalog": true, "inline_data": true, "repeat": true}
+var cached = make(map[string]bool)
 
 func registerCached(id string, fn Func) {
 	register(id, NeverWorse(fn))
@@ -80,7 +100,7 @@ func each(fn transform) Func {
 
 func plain(fn transform) Func {
 	return each(func(m Meta, s string) (string, string) {
-		if kind := literalKind(s); kind != "" {
+		if kind := m.classify(s); kind != "" {
 			return s, kind
 		}
 		return fn(m, s)

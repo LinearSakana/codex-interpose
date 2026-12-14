@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func init() { register("inline_data", NeverWorse(plain(inlineData))) }
+func init() { registerCached("inline_data", plain(inlineData)) }
 
 var dataURI = regexp.MustCompile(`(?i)\bdata:[a-z0-9.+/-]+;base64,[a-z0-9+/=_%-]{1000,}`)
 

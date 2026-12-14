@@ -16,7 +16,7 @@ func elideBase64(m Meta, s string) (string, string) {
 	if len(s) < 1024 {
 		return s, ""
 	}
-	kind := literalKind(s)
+	kind := m.classify(s)
 	structured := kind == "structured JSON" && dataMode.MatchString(m.Source)
 	if kind != "" && !structured {
 		return s, kind

@@ -34,7 +34,7 @@ go test ./...
 | `limit_bytes` | `int` | 可选，默认 `24000`，须 `>= 512`（仅在路由启用 `limit` 策略时生效） |
 | `shared_chars` | `int` | 可选，默认 `18`，取值范围 `[10, 1024]`（`shared` 策略的公共子串最小长度） |
 | `allowlist` | `condition[]` | 白名单条件数组，优先于 `routes` 求值，命中任一项即直接透传 |
-| `routes` | `route[]` | 路由规则数组，自上而下选择第一条命中的规则；名称不可重复 |
+| `routes` | `route[]` | 路由规则数组，自上而下选择第一条满足条件和 `require_change` 的规则；名称不可重复 |
 
 未命中任何路由、缺少 `session_id` 或未知 RPC 均默认透传。内置白名单默认放行 `apply_patch`、`view_image`，以及 JS 源码中包含独占一行 `// interpose:pass` 注释的执行（可在需要核对原始输出或读取缓存时临时使用）。
 
@@ -60,6 +60,10 @@ go test ./...
   - `"cache": true`：无论是否改写，返回前均提交缓存。
   - `"cache_on_change": true`：仅在实际改写时提交缓存。
 
+可选字段 `require_change` 是 `filters` 中的策略名数组。非空时，至少一项指定策略须实际改写，并且最终输出与输入不同，才采用这条路由。若启用 `cache_on_change`，指定策略合计节省的字符数还须超过缓存提示长度，避免把 `envelope`、`shared` 在后续路由也能取得的收益算给专用策略。条件不满足时丢弃这次尝试的改动、缓存计划与步骤记录，从原文继续匹配后续路由。不能与 `cache: true` 同用。处理出错时仍透传原文，错误不会被后续路由掩盖。
+
+例如 `search` 根据源码和文本初选，只有 `grep_group` 确实生效才采用。若输出混入测试结果或上下文分隔符，单独解包不算命中，普通文本仍可由后续 `shell` 或 `large` 路由处理。此规则按整次结果判定，同一 cell 中有一个块分组成功，其他块就不会另选路由。
+
 配置校验强制要求：
 
 - 使用 `catalog`、`repeat`、`inline_data` 或下表标明须缓存的策略的路由，必须启用 `cache` 或 `cache_on_change` 之一。
@@ -78,15 +82,17 @@ go test ./...
 | `// interpose:web` | `web_md` → `md_slim` | 改写时 |
 | `// interpose:unnumber` | `strip_line_numbers` | 改写时 |
 | `// interpose:rle` | `rle` | 改写时 |
-| `// interpose:cap` | `ansi` → `progress` → `dedup` → `inline_data` → `base64_elide` → `cap` | 改写时 |
+| `// interpose:cap` | `ansi` → `progress` → `dedup` → `inline_data` → `base64_elide` → `cap` → `shared` | 改写时 |
 | `// interpose:truncate` | `truncate` | 改写时 |
 | `// interpose:shape` | `shape` | 改写时 |
 | `// interpose:files` | `file_group` | 关 |
-| `// interpose:tests` | `ansi` → `test_summary` | 改写时 |
-| `// interpose:build` | `ansi` → `progress` → `build_noise` | 改写时 |
-| `// interpose:logs` | `ansi` → `log_group` → `dedup` | 改写时 |
+| `// interpose:tests` | `ansi` → `test_summary` → `shared` | 改写时 |
+| `// interpose:build` | `ansi` → `progress` → `build_noise` → `shared` | 改写时 |
+| `// interpose:logs` | `ansi` → `log_group` → `dedup` → `shared` | 改写时 |
 | `// interpose:lint` | `ansi` → `lint_group` | 改写时 |
 | `// interpose:diff` | `diff_context` | 改写时 |
+
+显式选择 `json` 时，嵌入数据可能被省略，表格与原文缓存提示也会改变格式。需要可解析的 JSON 时使用 `minify`，需要字节级原文时使用 `pass`。
 
 ### 默认内置路由
 
@@ -99,10 +105,10 @@ go test ./...
 | `search` | 源码含 rg / grep 命令且文本含行号 | 解包后仅 `grep_group`，避免通用策略改写命中内容 | 关 |
 | `lock-read` | 源码含对应锁文件名且正文有格式标志，至少 1024 B | 解包后按格式提取 `lockfile` | 改写时 |
 | `web-fetch` | WebFetch / web_fetch，至少 512 B | 解包后 `web_md`、`md_slim` | 改写时 |
-| `test-runs` | 常见 Go、Rust、Python 测试命令且含成功行，至少 1024 B | `ansi`、`progress`、`test_summary` | 改写时 |
-| `build-runs` | 构建命令且含可识别的构建过程，至少 1024 B | `ansi`、`progress`、`build_noise` | 改写时 |
+| `test-runs` | 常见 Go、Rust、Python 测试命令且含成功行，至少 1024 B | `ansi`、`progress`、`test_summary`、`build_noise`、`shared` | 改写时 |
+| `build-runs` | 构建命令且含可识别的构建过程，至少 1024 B | `ansi`、`progress`、`build_noise`、`shared` | 改写时 |
 | `large` | `>= 24,001 B` 的普通结果 | 依次执行 `envelope`、`repeat`、`ansi`、`progress`、`dedup`、`mojibake`、`inline_data`、`base64_elide`、`hash`、`shared`，默认不强制裁剪 | 改写时 |
-| `inline-data` | `>= 1,024 B` 且含大段 base64 data URI | 执行 `envelope`、`ansi`、`inline_data` | 改写时 |
+| `inline-data` | `>= 1,024 B` 且含大段 base64 data URI | 执行 `envelope`、`ansi`、`inline_data`、`shared` | 改写时 |
 | `blobs` | 长编码串候选，至少 1024 B | 常规文本链加 `progress`、`base64_elide` | 改写时 |
 | `short-summary` | 匹配成功的 summary 更新 | 解包后以 `shorten_summary` 缩短固定确认语 | 关 |
 | `redraws` | Shell 含疑似同行回车且至少 512 B | 在常规 Shell 链中加入 `progress` | 改写时 |
@@ -111,7 +117,9 @@ go test ./...
 
 ## 内置策略参考
 
-下表汇总全部内置策略的用途与边界：
+新增策略参考 RTK `b5247339` 的 `engine/src/methods` 和 `src/cmds`，按本项目的文本块接口用 Go 实现。沿用现有的 `ansi`、原文缓存和字数保护。没有引入命令重写、二次执行、模型路由或历史消息改写。需要依赖真实命令参数、专用机器输出或额外文件的 CLI 包装器不在代理中执行。
+
+普通终端文本按先识别专用格式、最后处理公共片段的次序编排。搜索命中、文件名、版本清单、表格、网页和代码预览不追加 `shared`，以便复用原始内容。
 
 | 策略 ID | 核心作用 | 关键边界与保守保护 |
 | --- | --- | --- |
@@ -122,7 +130,7 @@ go test ./...
 | `repeat` | 对 `>= 8,192 B` 的整行逐字节验证周期（周期上限 `128 B`），折叠为重复单元、次数、原长度与行尾 | 默认仅在 `large` 路由启用 |
 | `inline_data` | 校验内嵌 base64 data URI 编码，折叠为类型、大小与缓存切片提示 | 仅做编码合法性校验，不验证媒体是否可解码 |
 | `hash` | 在单个文本块内保留长十六进制串的首次完整值，后续相同值缩略为前 10 位 + 后 4 位 | 仅处理 32 / 40 / 64 / 96 / 128 位十六进制串，跳过纯数字、孤立值及缩写冲突 |
-| `shared` | 在同一文本块内逐行对照未改写的前两行与后两行，折叠长度 `>= shared_chars`（默认 18）的共同子串 | 允许多个不对齐共同子串；跳过行长超 `4,096 B` 的窗口；跳过含长十六进制串的文本块以避免重复折叠 |
+| `shared` | 在同一文本块内逐行对照未改写的前两行与后两行，折叠长度 `>= shared_chars`（默认 18）的共同子串 | 允许多个不对齐共同子串；跳过行长超 `4,096 B` 的窗口；窗口含长十六进制串或 `hash` 缩写时跳过，其他窗口继续处理 |
 | `progress` | 折叠 Shell 同行回车重绘，保留最后一个非空帧 | 保留 CRLF，须缓存，提示抵消收益时回退 |
 | `dedup` | 连续至少三行完全相同时保留一行并标出总次数 `[xN]` | 跳过空白行、缩进不同的行和无收益的短串 |
 | `grep_group` | 按连续文件名分组 `path:行号:内容`，支持 Windows 盘符 | 保持出现顺序、空匹配、列号与缩进，混入上下文行则整块跳过 |
@@ -131,7 +139,7 @@ go test ./...
 | `base64_elide` | 折叠至少 1024 字符的标准 base64，标明解码字节数 | 严格解码，排除纯数字、十六进制与缺少大小写或数字的串，JSON 仅在显式 json 模式处理，须缓存 |
 | `lockfile` | 将 npm v1–3、Cargo、pnpm 的 `packages` 段和 Yarn v1 锁文件整理为排序去重的 `name@version` 清单 | 省略依赖边、源和校验值，仅支持常见生成格式，未提取到版本时跳过，须缓存 |
 | `web_md` | 将网页 HTML 转为简化 Markdown，保留正文、链接、图片地址和预格式代码 | 跳过脚本、样式和页面头部，不执行 JS，不请求资源，须缓存 |
-| `md_slim` | 清理网页 Markdown 的常见 CI 徽章、HTML 注释以及超过两行的连续空白 | 保留普通图片、链接、引用定义、围栏与缩进代码，须缓存 |
+| `md_slim` | 清理网页 Markdown 的常见 CI 徽章、HTML 注释以及超过两行的连续空白 | 移除已不用的徽章定义，保留普通图片、链接、围栏与缩进代码，须缓存 |
 | `strip_line_numbers` | 移除连续文件行号并保留首尾行号 | 至少五行，分隔符统一为制表符、箭头或竖线，保留原缩进，须缓存 |
 | `rle` | 对带连续行号的相同内容标注重复总数和行号区间 | 保留缩进差异，普通文本回退到 `dedup`，须缓存 |
 | `cap` | 按文本块保留长终端输出的前 50 行、后 200 行 | 超过 300 行才裁中间，每行最多保留 2000 字符并标明省略量，跳过源码与 JSON，须缓存 |
@@ -203,6 +211,7 @@ func init() {
 }
 ```
 
+- `registerCached(id, fn)` 注册须缓存的策略，同时启用 `NeverWorse`。
 - `plain`：自动跳过源码与 JSON，仅对普通文本逐块处理。
 - `each`：对所有文本块逐块处理。
 - `Func`：直接接收并处理全部文本块切片。
@@ -226,7 +235,7 @@ func init() {
 
 ### Never Worse 与 Recall
 
-`NeverWorse(fn)` 由策略选择使用。`catalog`、`repeat`、`inline_data`、`limit`、`dedup`、通过 `registerCached` 注册的扩展和正则替换比较 Unicode 码点数。单步变长撤销该步，最终结果连同提示比原文长则整次回退并记录 `hook.rollback`。字节预算和 Trace 字节统计仍使用 UTF-8 字节数。乱码修复无须单独启用此保护。
+`cache_on_change` 路由统一检查带缓存提示的最终字符数，即使只有解包或 `shared` 改写也生效。`NeverWorse(fn)` 可为单步增加保护。`catalog`、`repeat`、`inline_data`、`limit`、`dedup`、通过 `registerCached` 注册的扩展和正则替换比较 Unicode 码点数。单步变长撤销该步，最终结果连同提示比原文长则整次回退并记录 `hook.rollback`。字节预算和 Trace 字节统计仍使用 UTF-8 字节数。乱码修复无须单独启用此保护。
 
 ```powershell
 python scripts/recall.py scratch/filter-demo.jsonl --window 20

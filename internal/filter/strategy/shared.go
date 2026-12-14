@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -10,6 +11,8 @@ import (
 func init() {
 	register("shared", plain(func(m Meta, s string) (string, string) { return shared(s, m.SharedChars) }))
 }
+
+var hashLabel = regexp.MustCompile(`\b[0-9A-Fa-f]{10}…[0-9A-Fa-f]{4}\b`)
 
 // A block must occur verbatim in both preceding and both following lines.
 // Search the original neighbours, never previously compacted lines. The
@@ -21,18 +24,22 @@ func shared(s string, minimum int) (string, string) {
 	if strings.Count(s, "\n") < 4 {
 		return s, ""
 	}
-	if hexRun.MatchString(s) {
-		return s, "preserve hash labels"
-	}
 	lines := strings.Split(s, "\n")
+	// Keep hashes verbatim in the affected windows. A checksum elsewhere
+	// in a long report need not disable folding of unrelated path lists.
+	protected := make([]bool, len(lines))
+	for i, line := range lines {
+		protected[i] = len(line) < minimum || len(line) > 4096 || hexRun.MatchString(line) ||
+			(strings.Contains(line, "…") && hashLabel.MatchString(line))
+	}
 	out := append([]string(nil), lines...)
 	hits := 0
 	for i := 2; i+2 < len(lines); i++ {
 		line := lines[i]
 		near := [4]string{lines[i-2], lines[i-1], lines[i+1], lines[i+2]}
 		possible := true
-		for _, v := range lines[i-2 : i+3] {
-			if len(v) < minimum || len(v) > 4096 {
+		for _, skip := range protected[i-2 : i+3] {
+			if skip {
 				possible = false
 				break
 			}
