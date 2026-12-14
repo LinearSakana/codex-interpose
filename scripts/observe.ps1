@@ -8,6 +8,7 @@
 #>
 param(
     [string]$File = "",
+    [string]$CacheDir = "",
     [int]$Port = 18765,
     [switch]$Open
 )
@@ -17,6 +18,7 @@ $serverScript = Join-Path $PSScriptRoot "observe_server.py"
 
 $pyArgs = @($serverScript, "--port", $Port)
 if ($File -ne "") { $pyArgs += @("--file", $File) }
+if ($CacheDir -ne "") { $pyArgs += @("--cache-dir", $CacheDir) }
 if ($Open) { $pyArgs += "--open" }
 
 & python @pyArgs

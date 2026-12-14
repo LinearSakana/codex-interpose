@@ -1,5 +1,9 @@
 bin/
 *.exe
+*.cache/
+output/playwright/
+.playwright-cli/
+__pycache__/
 scratch/*.jsonl
 scratch/*.json
 scratch/*.log

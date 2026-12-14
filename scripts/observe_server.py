@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import webbrowser
@@ -38,7 +39,9 @@ def parse_jsonl_line(line: str) -> dict | None:
         return {"raw_line": line, "rpc": "PARSE_ERROR", "direction": "unknown"}
 
 
-def make_handler(trace_file: Path):
+def make_handler(trace_file: Path, cache_dir: Path | None = None):
+    cache_root = (cache_dir or Path(str(trace_file) + ".cache")).resolve()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -50,11 +53,33 @@ def make_handler(trace_file: Path):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
+
+            if path.startswith("/api/cache/"):
+                key = path.removeprefix("/api/cache/")
+                if not re.fullmatch(r"[0-9a-f]{32}/[0-9a-f]{64}\.(txt|json)", key):
+                    self._send_bytes(HTTPStatus.NOT_FOUND, "text/plain", b"Invalid cache key")
+                    return
+                try:
+                    file = (cache_root / key).resolve(strict=True)
+                    if not file.is_relative_to(cache_root) or not file.is_file():
+                        raise FileNotFoundError
+                    with file.open("rb") as f:
+                        data = f.read(1024 * 1024 + 1)
+                except (OSError, RuntimeError):
+                    self._send_bytes(HTTPStatus.NOT_FOUND, "text/plain", b"Cache not found")
+                    return
+                if len(data) > 1024 * 1024:
+                    data = data[:1024 * 1024] + b"\n[preview limited to 1 MiB]"
+                self._send_bytes(HTTPStatus.OK, "text/plain; charset=utf-8", data)
+                return
 
             if path in ("/", "/index.html", "/workbench.html"):
                 if not WORKBENCH_HTML.exists():
@@ -66,6 +91,7 @@ def make_handler(trace_file: Path):
             if path == "/api/info":
                 info = {
                     "trace_file": str(trace_file),
+                    "cache_dir": str(cache_root),
                     "exists": trace_file.exists(),
                     "size": trace_file.stat().st_size if trace_file.exists() else 0,
                 }
@@ -98,13 +124,24 @@ def make_handler(trace_file: Path):
             self._send_bytes(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Not Found")
 
         def _handle_sse(self) -> None:
+            # This stream owns the connection until the browser disconnects.
+            self.close_connection = True
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
+            self.send_header("Connection", "close")
             self.end_headers()
 
-            offset = 0
+            cursor = self.headers.get("Last-Event-ID", "")
+            offset = int(cursor) if cursor.isdecimal() and len(cursor) < 20 else 0
+            if not offset and trace_file.exists():
+                # Bound initial replay when old traces contain inline images.
+                with trace_file.open("rb") as f:
+                    start = max(0, trace_file.stat().st_size - 8 * 1024 * 1024)
+                    if start:
+                        f.seek(start)
+                        f.readline()
+                        offset = f.tell()
             last_ping = time.monotonic()
 
             try:
@@ -118,19 +155,19 @@ def make_handler(trace_file: Path):
                             self.wfile.flush()
 
                         if size > offset:
-                            with trace_file.open("r", encoding="utf-8", errors="replace") as f:
+                            with trace_file.open("rb") as f:
                                 f.seek(offset)
                                 while True:
                                     line = f.readline()
                                     if not line:
                                         break
-                                    if not line.endswith("\n"):
+                                    if not line.endswith(b"\n"):
                                         break
                                     offset = f.tell()
-                                    obj = parse_jsonl_line(line)
+                                    obj = parse_jsonl_line(line.decode("utf-8", errors="replace"))
                                     if obj is not None:
                                         payload = json.dumps(obj, ensure_ascii=False)
-                                        self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
+                                        self.wfile.write(f"id: {offset}\ndata: {payload}\n\n".encode("utf-8"))
                                         sent_any = True
                             if sent_any:
                                 self.wfile.flush()
@@ -151,6 +188,7 @@ def make_handler(trace_file: Path):
 def main() -> int:
     parser = argparse.ArgumentParser(description="codex-interpose visual observer micro-server")
     parser.add_argument("--file", type=str, default="", help="Path to trace.jsonl")
+    parser.add_argument("--cache-dir", default="", help="Override <trace>.cache")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=18765, help="Bind port (default: 18765)")
     parser.add_argument("--open", action="store_true", help="Open workbench in default browser")
@@ -159,7 +197,8 @@ def main() -> int:
     trace_file = Path(args.file).expanduser().resolve() if args.file else default_trace_path()
     url = f"http://{args.host}:{args.port}/"
 
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(trace_file))
+    cache = args.cache_dir or ("" if args.file else os.environ.get("CODEX_INTERPOSE_CACHE_DIR", ""))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(trace_file, Path(cache) if cache else None))
     print(f"codex-interpose workbench listening on {url}", flush=True)
     print(f"observing trace file: {trace_file}", flush=True)
     print("Press Ctrl+C to stop.", flush=True)
