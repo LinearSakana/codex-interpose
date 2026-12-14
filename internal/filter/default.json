@@ -30,7 +30,7 @@
       "when": { "min_bytes": 24001 },
       "action": "filter",
       "cache_on_change": true,
-      "filters": ["envelope", "repeat", "ansi", "progress", "mojibake", "inline_data", "hash", "shared"]
+      "filters": ["envelope", "repeat", "ansi", "progress", "dedup", "mojibake", "inline_data", "hash", "shared"]
     },
     {
       "name": "inline-data",
@@ -55,19 +55,19 @@
       "when": { "tools": ["exec_command","write_stdin"],"min_bytes": 512,"text": "\\r[^\\n]|\\\\r(?:[^\\\\]|\\\\[^n])" },
       "action": "filter",
       "cache_on_change": true,
-      "filters": ["envelope", "ansi", "progress", "mojibake", "hash", "shared"]
+      "filters": ["envelope", "ansi", "progress", "dedup", "mojibake", "hash", "shared"]
     },
     {
       "name": "shell",
       "when": { "tools": ["exec_command", "write_stdin"] },
       "action": "filter",
-      "filters": ["envelope", "ansi", "mojibake", "hash", "shared"]
+      "filters": ["envelope", "ansi", "dedup", "mojibake", "hash", "shared"]
     },
     {
       "name": "context",
       "when": { "rpc": ["Execute", "Wait", "Terminate"] },
       "action": "filter",
-      "filters": ["envelope", "ansi", "mojibake", "hash", "shared"]
+      "filters": ["envelope", "ansi", "dedup", "mojibake", "hash", "shared"]
     }
   ]
 }

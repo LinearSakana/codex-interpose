@@ -73,12 +73,12 @@ go test ./...
 | `raw` | `stage == "raw"` | 透传，保留 JS 所需的完整工具返回 | 关 |
 | `diagnostics` | `failed == true` | 保留失败上下文，仅执行 `ansi` 与 `mojibake` | 关 |
 | `catalog` | `ALL_TOOLS` 直接导出且 `>= 4,096 B` | 核对目录结构后保留名称列表（`catalog`） | 改写时 |
-| `large` | `>= 24,001 B` 的普通结果 | 依次执行 `envelope`、`repeat`、`ansi`、`progress`、`mojibake`、`inline_data`、`hash`、`shared`，默认不强制裁剪 | 改写时 |
+| `large` | `>= 24,001 B` 的普通结果 | 依次执行 `envelope`、`repeat`、`ansi`、`progress`、`dedup`、`mojibake`、`inline_data`、`hash`、`shared`，默认不强制裁剪 | 改写时 |
 | `inline-data` | `>= 1,024 B` 且含大段 base64 data URI | 执行 `envelope`、`ansi`、`inline_data` | 改写时 |
 | `short-summary` | 匹配成功的 summary 更新 | 解包后以 `shorten_summary` 缩短固定确认语 | 关 |
 | `redraws` | Shell 含疑似同行回车且至少 512 B | 在常规 Shell 链中加入 `progress` | 改写时 |
-| `shell` | 工具为 `exec_command` 或 `write_stdin` | 执行 `envelope`、`ansi`、`mojibake`、`hash`、`shared` | 关 |
-| `context` | 其他 `Execute` / `Wait` / `Terminate` 结果 | 执行 `envelope`、`ansi`、`mojibake`、`hash`、`shared` | 关 |
+| `shell` | 工具为 `exec_command` 或 `write_stdin` | 执行 `envelope`、`ansi`、`dedup`、`mojibake`、`hash`、`shared` | 关 |
+| `context` | 其他 `Execute` / `Wait` / `Terminate` 结果 | 执行 `envelope`、`ansi`、`dedup`、`mojibake`、`hash`、`shared` | 关 |
 
 ## 内置策略参考
 
@@ -95,9 +95,10 @@ go test ./...
 | `hash` | 在单个文本块内保留长十六进制串的首次完整值，后续相同值缩略为前 10 位 + 后 4 位 | 仅处理 32 / 40 / 64 / 96 / 128 位十六进制串，跳过纯数字、孤立值及缩写冲突 |
 | `shared` | 在同一文本块内逐行对照未改写的前两行与后两行，折叠长度 `>= shared_chars`（默认 18）的共同子串 | 允许多个不对齐共同子串；跳过行长超 `4,096 B` 的窗口；跳过含长十六进制串的文本块以避免重复折叠 |
 | `progress` | 折叠 Shell 同行回车重绘，保留最后一个非空帧 | 保留 CRLF，须缓存，提示抵消收益时回退 |
+| `dedup` | 连续至少三行完全相同时保留一行并标出总次数 `[xN]` | 跳过空白行、缩进不同的行和无收益的短串 |
 | `limit` | 汇总全部文本块，按 UTF-8 边界保留开头约 2/3 与末尾约 1/3，并预留省略提示与缓存路径预算 | 字节数不等价于模型 token 数；默认路由未启用，须显式配置 |
 
-**结构化与代码保护**：`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。
+**结构化与代码保护**：`progress`、`dedup`、`ansi`、`inline_data`、`repeat`、`hash`、`shared`、`mojibake` 共同跳过可识别的源码文件、代码围栏、diff、完整 JSON 对象或数组、带标题的 JSON 以及 JSONL。启发式识别无法覆盖所有边界情况，如需核对精确原始文本，请在 JS 源码中加入独占一行的 `// interpose:pass`。
 
 ### 按需启用总字节预算（`limit`）
 
@@ -178,7 +179,7 @@ func init() {
 
 ### Never Worse 与 Recall
 
-`NeverWorse(fn)` 由策略选择使用。`catalog`、`repeat`、`inline_data`、`limit`、通过 `registerCached` 注册的扩展和正则替换比较 Unicode 码点数。单步变长撤销该步，最终结果连同提示比原文长则整次回退并记录 `hook.rollback`。字节预算和 Trace 字节统计仍使用 UTF-8 字节数。乱码修复无须单独启用此保护。
+`NeverWorse(fn)` 由策略选择使用。`catalog`、`repeat`、`inline_data`、`limit`、`dedup`、通过 `registerCached` 注册的扩展和正则替换比较 Unicode 码点数。单步变长撤销该步，最终结果连同提示比原文长则整次回退并记录 `hook.rollback`。字节预算和 Trace 字节统计仍使用 UTF-8 字节数。乱码修复无须单独启用此保护。
 
 ```powershell
 python scripts/recall.py scratch/filter-demo.jsonl --window 20
