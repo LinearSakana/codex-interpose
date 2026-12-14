@@ -30,7 +30,7 @@
       "when": { "min_bytes": 24001 },
       "action": "filter",
       "cache_on_change": true,
-      "filters": ["envelope", "repeat", "ansi", "mojibake", "inline_data", "hash", "shared"]
+      "filters": ["envelope", "repeat", "ansi", "progress", "mojibake", "inline_data", "hash", "shared"]
     },
     {
       "name": "inline-data",
@@ -49,6 +49,13 @@
       },
       "action": "filter",
       "filters": ["envelope", "shorten_summary"]
+    },
+    {
+      "name": "redraws",
+      "when": { "tools": ["exec_command","write_stdin"],"min_bytes": 512,"text": "\\r[^\\n]|\\\\r(?:[^\\\\]|\\\\[^n])" },
+      "action": "filter",
+      "cache_on_change": true,
+      "filters": ["envelope", "ansi", "progress", "mojibake", "hash", "shared"]
     },
     {
       "name": "shell",

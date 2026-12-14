@@ -51,6 +51,17 @@ func register(id string, fn Func) {
 	native[id] = fn
 }
 
+// Cached transforms are lossy. Require an explicit recovery policy even
+// in offline custom rules, and count the recovery hint against savings.
+var cached = map[string]bool{"catalog": true, "inline_data": true, "repeat": true}
+
+func registerCached(id string, fn Func) {
+	register(id, NeverWorse(fn))
+	cached[id] = true
+}
+
+func RequiresCache(id string) bool { return cached[id] }
+
 func Builtins() map[string]Func { return maps.Clone(native) }
 
 func each(fn transform) Func {

@@ -192,7 +192,7 @@ func parse(data []byte, files map[string][]byte) (*rules, error) {
 			if id == "limit" && !v.Cache {
 				return nil, fmt.Errorf("route %q: limit requires cache:true", v.Name)
 			}
-			if (id == "catalog" || id == "repeat" || id == "inline_data") && !v.Cache && !v.CacheOnChange {
+			if strategy.RequiresCache(id) && !v.Cache && !v.CacheOnChange {
 				return nil, fmt.Errorf("route %q: %s requires cache", v.Name, id)
 			}
 			if r.transforms[id] == nil || id == "limit" && j != len(v.Filters)-1 {
